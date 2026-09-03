@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.production.example
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite3
+media/
+staticfiles/
+tmp/
+.coverage
+htmlcov/
+.pytest_cache/

@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard - PSX Daily Market{% endblock %}
+{% block content %}
+<header class="topbar">
+  <button class="icon-button mobile-menu" data-mobile-menu aria-label="Open menu">&#9776;</button>
+  <div><h1>Dashboard</h1><p>Live insights from saved PSX market reports</p></div>
+  <div class="topbar-actions">
+    <form method="get"><select name="date" class="outline-button" data-auto-submit aria-label="Market date">{% for d in available_dates %}<option value="{{ d|date:'Y-m-d' }}"{% if selected_pdf.report_date == d %} selected{% endif %}>{{ d|date:'d-M-Y' }}</option>{% empty %}<option>No market data</option>{% endfor %}</select></form>
+    <button class="icon-button" data-theme-toggle aria-label="Toggle theme">&#9728;</button>
+  </div>
+</header>
+<main class="content">
+  {% if invalid_date %}<div class="empty-state">The selected date is invalid.</div>{% elif not selected_pdf %}<div class="empty-state">No market data available for this date.</div>{% else %}
+  <section class="grid grid-5">
+    <article class="stat-card"><div><p class="stat-label">Total Stocks</p><p class="stat-value">{{ total_stocks }}</p><span class="stat-helper">Processed universe</span></div><div class="stat-icon">&#9638;</div></article>
+    <article class="stat-card"><div><p class="stat-label">New Entries</p><p class="stat-value">{{ new_count }}</p><span class="stat-helper">Entered today</span></div><div class="stat-icon">&#8599;</div></article>
+    <article class="stat-card"><div><p class="stat-label">Removed</p><p class="stat-value">{{ removed_count }}</p><span class="stat-helper">Exited today</span></div><div class="stat-icon">&#8600;</div></article>
+    <article class="stat-card"><div><p class="stat-label">Continuing</p><p class="stat-value">{{ existing_count }}</p><span class="stat-helper">Active companies</span></div><div class="stat-icon">&#8635;</div></article>
+    <article class="stat-card"><div><p class="stat-label">Total Volume</p><p class="stat-value" title="{{ total_volume|floatformat:0 }}">{{ total_volume|compact_number }}</p><span class="stat-helper">Shares traded</span></div><div class="stat-icon">&#8645;</div></article>
+  </section>
+  <section class="grid grid-3">
+    {% for title, rows, kind in ranking_sections %}{% endfor %}
+    <article class="card"><div class="card-header"><h2 class="card-title">Top Gainers</h2></div><div class="rank-list">{% for row in gainers %}<div class="rank-item"><strong>{{ row.symbol }}</strong><span class="rank-meta">{{ row.company_name }}</span><span class="badge success">{{ row.change_percent|floatformat:2 }}%</span></div>{% empty %}<p class="empty-state">No gainers found.</p>{% endfor %}</div></article>
+    <article class="card"><div class="card-header"><h2 class="card-title">Top Losers</h2></div><div class="rank-list">{% for row in losers %}<div class="rank-item"><strong>{{ row.symbol }}</strong><span class="rank-meta">{{ row.company_name }}</span><span class="badge danger">{{ row.change_percent|floatformat:2 }}%</span></div>{% empty %}<p class="empty-state">No losers found.</p>{% endfor %}</div></article>
+    <article class="card"><div class="card-header"><h2 class="card-title">Volume Leaders</h2><span class="badge neutral">Top 3</span></div><div class="rank-list">{% for row in volume_leaders %}<div class="rank-item"><strong>{{ row.symbol }}</strong><span class="rank-meta">{{ row.company_name }}</span><span class="badge primary" title="{{ row.volume|default:0 }}">{{ row.volume|compact_number }}</span></div>{% empty %}<p class="empty-state">No volume data.</p>{% endfor %}</div></article>
+  </section>
+  <section class="grid grid-3">
+    <article class="card chart-card"><div class="card-header"><div><h2 class="card-title">Market Breadth</h2><p class="card-subtitle">Advance / decline distribution</p></div></div><div class="bar-chart">{% for item in breadth %}<div class="bar" title="{{ item.label }}: {{ item.height }}%"><div class="bar-track"><div class="bar-fill{% if item.label == 'Decliners' %} negative-bar{% endif %}" style="height:{{ item.height }}%"></div></div><span>{{ item.label }} · {{ item.height }}%</span></div>{% endfor %}</div></article>
+    <article class="card chart-card"><div class="card-header"><div><h2 class="card-title">Sector Performance</h2><p class="card-subtitle">Average price movement</p></div></div><div class="bar-chart">{% for item in sector_performance %}<div class="bar" title="{{ item.name }}: {{ item.average|floatformat:2 }}%"><div class="bar-track"><div class="bar-fill{% if item.average < 0 %} negative-bar{% endif %}" style="height:{{ item.height }}%"></div></div><span>{{ item.name }} · {{ item.average|floatformat:1 }}%</span></div>{% empty %}<p class="empty-state">No sector data.</p>{% endfor %}</div></article>
+    <article class="card"><div class="card-header"><h2 class="card-title">Key Insights</h2></div><div class="list-stack">{% for insight in insights %}<div class="list-item">{{ insight }}</div>{% empty %}<p class="empty-state">Not enough data to generate insights.</p>{% endfor %}</div></article>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

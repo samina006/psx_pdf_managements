@@ -1,0 +1,234 @@
+{% extends 'base.html' %}
+{% block title %}Market Analytics{% endblock %}
+{% block content %}
+      <header class="topbar">
+        <button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button>
+        <div>
+          <h1>Market Analytics</h1>
+          <p>Market insights, trends and advanced analytics</p>
+        </div>
+        <div class="topbar-actions analytics-date-control">
+          <form method="get">
+            <select name="date" class="outline-button" aria-label="Select analytics date" data-auto-submit>
+              {% for available_date in available_dates %}
+                <option value="{{ available_date|date:'Y-m-d' }}" {% if selected_pdf and selected_pdf.report_date == available_date %}selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>
+              {% empty %}
+                <option value="">No reports available</option>
+              {% endfor %}
+            </select>
+          </form>
+          <button class="icon-button" data-theme-toggle>&#9728;</button>
+        </div>
+      </header>
+      <main class="content">
+        <div class="section-row">
+          <a class="section-pill active" href="#overview">Overview</a>
+          <a class="section-pill" href="#sector-performance">Sector Frequency Map</a>
+          <a class="section-pill" href="#sector-company-breakdown">Sector Breakdown</a>
+          <a class="section-pill" href="#heat-map">Sector Frequency Heatmap</a>
+          <a class="section-pill" href="#momentum">Momentum Matrix</a>
+          <a class="section-pill" href="#insights">Trends</a>
+          <a class="section-pill" href="#alerts">Streaks</a>
+          <a class="section-pill" href="#volume-analysis">Volume Analysis</a>
+          <a class="section-pill" href="#price-analysis">Price Analysis</a>
+        </div>
+        <form class="card form-grid" method="get" id="analytics-filters">
+          <label>Date<select class="input" name="date"><option value="">Latest</option>{% for d in available_dates %}<option value="{{ d|date:'Y-m-d' }}"{% if selected_pdf.report_date == d %} selected{% endif %}>{{ d|date:'d-M-Y' }}</option>{% endfor %}</select></label>
+          <label>From date<input class="input" type="date" name="date_from" value="{{ filters.date_from }}"></label>
+          <label>To date<input class="input" type="date" name="date_to" value="{{ filters.date_to }}"></label>
+          <label>Symbol / Company<input class="input" name="q" value="{{ filters.q }}" placeholder="Search..."></label>
+          <label>Symbols (comma separated)<input class="input" name="symbol" value="{{ filters.symbol }}" placeholder="SYMBOL1, SYMBOL2"></label>
+          <label>Sectors (comma separated)<input class="input" name="sector" value="{{ filters.sector }}" placeholder="REFINERY, CEMENT"></label>
+          <label>Status<select class="input" name="status"><option value="">Any</option><option value="NEW"{% if filters.status == 'NEW' %} selected{% endif %}>New</option><option value="EXISTING"{% if filters.status == 'EXISTING' %} selected{% endif %}>Existing</option><option value="REMOVED"{% if filters.status == 'REMOVED' %} selected{% endif %}>Removed</option></select></label>
+          <label>Trend<select class="input" name="trend"><option value="">Any</option><option value="up"{% if filters.trend == 'up' %} selected{% endif %}>Up</option><option value="down"{% if filters.trend == 'down' %} selected{% endif %}>Down</option><option value="neutral"{% if filters.trend == 'neutral' %} selected{% endif %}>Neutral</option></select></label>
+          <label>Min price<input class="input" type="number" step="0.01" name="min_price" value="{{ filters.min_price }}"></label><label>Max price<input class="input" type="number" step="0.01" name="max_price" value="{{ filters.max_price }}"></label>
+          <label>Min change %<input class="input" type="number" step="0.01" name="min_change" value="{{ filters.min_change }}"></label><label>Max change %<input class="input" type="number" step="0.01" name="max_change" value="{{ filters.max_change }}"></label>
+          <label>Min volume<input class="input" type="number" min="0" name="min_volume" value="{{ filters.min_volume }}"></label><label>Max volume<input class="input" type="number" min="0" name="max_volume" value="{{ filters.max_volume }}"></label>
+          <div class="inline-form"><button class="button" type="submit">Apply Filters</button><a class="outline-button" href="{% url 'market-analytics' %}">Reset Filters</a></div>
+        </form>
+        {% if active_filters %}<div class="section-row"><strong>Active Filters:</strong>{% for item in active_filters %}<span class="badge primary">{{ item.label }}: {{ item.value }}</span>{% endfor %}</div>{% endif %}
+        {% for error in filter_errors %}<div class="app-message warning">{{ error }}</div>{% endfor %}
+        {% if invalid_date %}<div class="empty-state">The selected date is invalid.</div>{% elif not selected_pdf %}<div class="empty-state">No market data available for this date.</div>{% elif total_stocks == 0 %}<div class="empty-state">No data found for the selected filters.</div>{% endif %}
+        <section class="grid grid-5" id="overview">
+          <article class="stat-card">
+            <div>
+              <p class="stat-label">Total Stocks</p>
+              <p class="stat-value">{{ total_stocks }}</p>
+              <p class="stat-helper">{% if previous_pdf %}vs {{ previous_pdf.report_date|date:'d-M-Y' }}{% else %}No previous report{% endif %}</p>
+            </div>
+            <div class="stat-icon">&#9679;</div>
+          </article>
+          <article class="stat-card">
+            <div>
+              <p class="stat-label">Price Up</p>
+              <p class="stat-value">{{ price_up_count }}</p>
+              <p class="stat-helper">{{ price_up_percentage }}% of total</p>
+            </div>
+            <div class="stat-icon">&#8593;</div>
+          </article>
+          <article class="stat-card">
+            <div>
+              <p class="stat-label">Price Down</p>
+              <p class="stat-value">{{ price_down_count }}</p>
+              <p class="stat-helper">{{ price_down_percentage }}% of total</p>
+            </div>
+            <div class="stat-icon">&#8595;</div>
+          </article>
+          <article class="stat-card">
+            <div>
+              <p class="stat-label">Unchanged</p>
+              <p class="stat-value">{{ unchanged_count }}</p>
+              <p class="stat-helper">{{ unchanged_percentage }}% of total</p>
+            </div>
+            <div class="stat-icon">&#8722;</div>
+          </article>
+          <article class="stat-card">
+            <div>
+              <p class="stat-label">New Entries</p>
+              <p class="stat-value">{{ new_entry_count }}</p>
+              <p class="stat-helper">vs previous report</p>
+            </div>
+            <div class="stat-icon">&#43;</div>
+          </article>
+        </section>
+        <section class="card table-card">
+          <div class="card-header"><h2 class="card-title">Filtered Market Records</h2><span class="badge primary">{{ total_stocks }}</span></div>
+          <table><thead><tr><th>Symbol</th><th>Company</th><th>Sector</th><th>Status</th><th>Price</th><th>Change %</th><th>Volume</th></tr></thead><tbody>{% for record in analytics_records %}<tr><td><strong>{{ record.symbol }}</strong></td><td>{{ record.company_name }}</td><td>{{ record.sector|default:'Unknown' }}</td><td>{{ record.market_status|default:'-' }}</td><td>{{ record.price|default:'-' }}</td><td>{{ record.change_percent|default:'-' }}</td><td title="{{ record.volume|default:'-' }}">{{ record.volume|compact_number }}</td></tr>{% empty %}<tr><td colspan="7">No data found for the selected filters.</td></tr>{% endfor %}</tbody></table>
+          {% if paginator.num_pages > 1 %}<div class="section-row">{% if page_obj.has_previous %}<a class="outline-button" href="?{{ filter_querystring }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>{% if page_obj.has_next %}<a class="outline-button" href="?{{ filter_querystring }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}</div>{% endif %}
+        </section>
+        <section class="grid grid-2">
+          <article class="card chart-card" id="sector-performance">
+            <div class="card-header">
+              <h2 class="card-title">Sector Frequency Map</h2>
+            </div>
+            <div class="bar-chart" style="overflow-x:auto; overflow-y:hidden; padding-bottom:0.5rem;">
+              {% for sector in sector_data %}
+                <div class="bar" style="height: 100%;">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="height: {{ sector.height }}%;"></div>
+                  </div>
+                  <div class="bar-labels">
+                    <span class="sector-label" title="{{ sector.name }}" aria-label="{{ sector.name }}">{{ sector.name }}</span>
+                    <small title="{{ sector.count }} companies in {{ sector.name }}">{{ sector.count }} company{{ sector.count|pluralize }}</small>
+                  </div>
+                </div>
+              {% empty %}
+                <p>No sector data available.</p>
+              {% endfor %}
+            </div>
+            <div class="chart-meta">
+              {% if sector_data %}
+                {% with top_sector=sector_data.0 %}
+                  <div class="metric">
+                    <p class="stat-label">Strongest sector</p>
+                    <p class="stat-value">{{ top_sector.name }}</p>
+                    <p class="stat-helper">Avg change: {% if top_sector.change_percent >= 0 %}+{% endif %}{{ top_sector.change_percent|floatformat:2 }}% &middot; {{ top_sector.count }} company{{ top_sector.count|pluralize }}</p>
+                  </div>
+                {% endwith %}
+              {% endif %}
+              {% if biggest_gainer %}
+                <div class="metric">
+                  <p class="stat-label">Strongest company</p>
+                  <p class="stat-value">{{ biggest_gainer.symbol }}</p>
+                  <p class="stat-helper">{{ biggest_gainer.company_name }} &middot; {{ biggest_gainer.change_percent|floatformat:2 }}%</p>
+                </div>
+              {% endif %}
+            </div>
+          </article>
+          <article class="card chart-card" id="market-breadth">
+            <div class="card-header">
+              <h2 class="card-title">Market Breadth</h2>
+            </div>
+            <div class="bar-chart">
+              {% for item in breadth_bars %}
+                <div class="bar" style="height: 100%;">
+                  <div class="bar-track">
+                    <div class="bar-fill" style="height: {{ item.height }}%;"></div>
+                  </div>
+                  <div class="bar-labels">
+                    <span class="sector-label" title="{{ item.label }}" aria-label="{{ item.label }}">{{ item.label }}</span>
+                    <small title="{{ item.label }}: {{ item.height }}%">{{ item.height }}%</small>
+                  </div>
+                </div>
+              {% empty %}
+                <p>No market breadth data available.</p>
+              {% endfor %}
+            </div>
+          </article>
+        </section>
+        <article class="card" id="heat-map">
+          <div class="card-header">
+            <h2 class="card-title">Sector Frequency Heatmap</h2>
+          </div>
+          <div class="sector-heatmap">
+            {% for sector in sector_counts %}
+              <div class="sector-heatmap-cell" style="background: rgba({{ sector.color }}, {{ sector.opacity }}); border-color: rgba({{ sector.color }}, 0.35);">
+                <div class="sector-heatmap-header">
+                  <strong>{{ sector.name }}</strong>
+                  <span>{{ sector.count }}</span>
+                </div>
+                <div class="sector-heatmap-bar">
+                  <span style="width: {{ sector.intensity }}%;"></span>
+                </div>
+                <div class="sector-heatmap-meta">
+                  <small>Avg change</small>
+                  <strong>{% if sector.avg_change >= 0 %}+{% endif %}{{ sector.avg_change|floatformat:2 }}%</strong>
+                </div>
+              </div>
+            {% empty %}
+              <p>No sector data available.</p>
+            {% endfor %}
+          </div>
+        </article>
+        <section class="grid grid-3">
+          <section class="card table-card" id="momentum">
+            <div class="card-header">
+              <h2 class="card-title">Top 10 Momentum Stocks</h2>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Company</th>
+                  <th>Volume</th>
+                </tr>
+              </thead>
+              <tbody>{% for stock in top_momentum %}<tr><td><strong>{{ stock.symbol }}</strong></td><td>{{ stock.company_name }}</td><td title="{{ stock.volume|default:0 }}">{{ stock.volume|compact_number }}</td></tr>{% empty %}<tr><td colspan="3">No records found.</td></tr>{% endfor %}</tbody>
+            </table>
+          </section>
+          
+          <article class="card" id="insights">
+            <div class="card-header"><h2 class="card-title">Insights</h2></div>
+            <div class="list-item" style="display:block;">
+              <div>
+                <strong>{% if biggest_gainer %}{{ biggest_gainer.symbol }} leads price momentum{% else %}No price momentum data{% endif %}</strong>
+                <div class="rank-meta">{% if biggest_gainer %}{{ biggest_gainer.company_name }} is up {{ biggest_gainer.change_percent|floatformat:2 }}% in the selected report.{% else %}Upload a processed report to generate insights.{% endif %}</div>
+              </div>
+              <span style="display:inline-block;margin-top:10px;padding:6px 14px;background:#DCFCE7;color:#15803D;border-radius:20px;font-size:13px;font-weight:600;">Success</span>
+            </div>
+          </article>
+
+          <article class="card" id="alerts">
+            <div class="card-header"><h2 class="card-title">Alerts</h2></div>
+            <div class="list-stack">
+              <div class="list-item" style="display:block;">
+                <div>
+                  <strong>{% if biggest_gainer %}{{ biggest_gainer.symbol }}{% else %}No alert{% endif %}</strong>
+                  <div class="rank-meta">{% if biggest_gainer %}Largest positive move in the filtered data: {{ biggest_gainer.change_percent|floatformat:2 }}%.{% else %}No positive movement found.{% endif %}</div>
+                </div>
+                <span style="display:inline-block;margin-top:10px;padding:6px 14px;background:#DCFCE7;color:#15803D;border-radius:20px;font-size:13px;font-weight:600;">Success</span>
+              </div>
+              <div class="list-item" style="display:block;">
+                <div>
+                  <strong>{% if biggest_loser %}{{ biggest_loser.symbol }}{% else %}No alert{% endif %}</strong>
+                  <div class="rank-meta">{% if biggest_loser %}Largest negative move in the filtered data: {{ biggest_loser.change_percent|floatformat:2 }}%.{% else %}No negative movement found.{% endif %}</div>
+                </div>
+                <span style="display:inline-block;margin-top:10px;padding:6px 14px;background:#FEE2E2;color:#B91C1C;border-radius:20px;font-size:13px;font-weight:600;">Danger</span>
+              </div>
+            </div>
+          </article>
+        </section>
+      </main>
+    {% endblock %}
+
+

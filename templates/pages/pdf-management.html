@@ -1,0 +1,91 @@
+﻿{% extends 'base.html' %}
+{% block title %}PDF Management{% endblock %}
+{% block content %}
+        <header class="topbar">
+          <div>
+            <h1>PDF Management</h1>
+            <p>Upload and process PDF reports</p>
+          </div>
+        </header>
+        <main class="content">
+          <section class="card">
+            <div class="card-header"><div><h2 class="card-title">Upload market report</h2><p class="card-subtitle">PDF files are processed securely and added to your saved market history.</p></div><span class="badge primary">PDF only</span></div>
+            <form method="post" enctype="multipart/form-data">
+              {% csrf_token %}
+              <div class="upload-box">
+                <div class="upload-inner">
+                  <span class="upload-icon">&#8679;</span>
+                  <h3 class="upload-title">Drop your daily PSX report here</h3>
+                  <p class="upload-copy">Choose a report from your computer, then start extraction.</p>
+                  {{ form.file }}
+                  <button class="button" type="submit">Upload &amp; process</button>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <section class="card table-card">
+            <div class="card-header"><div><h2 class="card-title">Report library</h2><p class="card-subtitle">Previously uploaded and processed market documents.</p></div><span class="badge neutral">Recent uploads</span></div>
+            <table>
+              <thead>
+                <tr>
+                  <th>File Name</th>
+                  <th>Uploaded On</th>
+                  <th>Report Date</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                  <th>Delete</th>
+
+                </tr>
+              </thead>
+              <tbody>
+                {% for pdf_document in pdf_documents %}
+                <tr>
+                  <td>{{ pdf_document.name }}</td>
+                  <td>{{ pdf_document.uploaded_at }}</td>
+                  <td>{{ pdf_document.report_date|default:"-" }}</td>
+                  <td>
+                    {% if pdf_document.is_processed %}
+                      <span class="badge success">Processed</span>
+                    {% else %}
+                      <span class="badge danger">Pending</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <a class="ghost-button" href="{% url 'extracted-data' pdf_document.pk %}">View data</a>
+                  </td>
+                  <td>
+                     <form method="post" action="{% url 'delete-pdf' pdf_document.pk %}" style="display:inline;">
+                      {% csrf_token %}
+                      <button class="ghost-button" type="submit" style="color:#dc2626;" data-confirm="Delete this PDF and its extracted data? You can upload it again afterwards.">Delete</button>
+                    </form>
+                </tr>
+                {% empty %}
+                <tr>
+                  <td colspan="6">No PDFs uploaded yet.</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            {% if paginator and paginator.num_pages > 1 %}
+            <div class="card-header" style="margin-top:1rem;justify-content:center;">
+              <nav aria-label="Pagination">
+                <ul class="pagination" style="display:flex;gap:0.5rem;list-style:none;padding:0;margin:0;">
+                  {% if page_obj.has_previous %}
+                  <li><a class="outline-button" href="?page={{ page_obj.previous_page_number }}">Previous</a></li>
+                  {% endif %}
+                  {% for num in paginator.page_range %}
+                  <li><a class="outline-button pagination-link{% if num == page_obj.number %} active{% endif %}" href="?page={{ num }}"{% if num == page_obj.number %} aria-current="page" style="background:#2563eb;color:#fff;border-color:#2563eb;"{% endif %}>{{ num }}</a></li>
+                  {% endfor %}
+                  {% if page_obj.has_next %}
+                  <li><a class="outline-button" href="?page={{ page_obj.next_page_number }}">Next</a></li>
+                  {% endif %}
+                </ul>
+              </nav>
+            </div>
+            {% endif %}
+          </section>
+        </main>
+      {% endblock %}
+
+

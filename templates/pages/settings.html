@@ -1,0 +1,56 @@
+﻿{% extends 'base.html' %}
+{% block title %}Settings - PSX Daily Market{% endblock %}
+{% block content %}
+<header class="topbar"><button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button><div><h1>Settings</h1><p>Company profiles, permissions, alerts and preferences</p></div><button class="icon-button" data-theme-toggle>&#9728;</button></header>
+<main class="content">
+{% if user.is_staff %}
+  <section class="grid grid-2">
+    <article class="card">
+      <div class="card-header"><h2 class="card-title">Register Company</h2></div>
+      <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="action" value="create_company">
+        {% for field in create_form %}<label>{{ field.label }}{{ field }}{% for error in field.errors %}<small class="danger-text">{{ error }}</small>{% endfor %}</label>{% endfor %}
+        <button class="button" type="submit">Create Company</button>
+      </form>
+    </article>
+    <article class="card table-card">
+      <div class="card-header"><h2 class="card-title">Client Companies</h2></div>
+      <table><thead><tr><th>Company</th><th>Login</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
+      {% for company in companies %}<tr><td>{{ company.company_name }}</td><td>{{ company.user.username }}</td><td>{{ company.user.email }}</td><td><span class="badge {% if company.user.is_active %}success{% else %}danger{% endif %}">{% if company.user.is_active %}Active{% else %}Inactive{% endif %}</span></td><td><a class="ghost-button" href="{% url 'client-company-detail' company.pk %}">Manage</a></td></tr>{% empty %}<tr><td colspan="5">No client companies registered.</td></tr>{% endfor %}
+      </tbody></table>
+    </article>
+  </section>
+{% else %}
+  <section class="grid grid-3">
+    <article class="card">
+      <div class="card-header"><h2 class="card-title">Profile Information</h2></div>
+      <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="action" value="update_profile">
+        <label>Company name<input class="input" name="company_name" value="{{ client_company.company_name }}" required></label>
+        <label>Contact name<input class="input" name="contact_name" value="{{ client_company.contact_name }}"></label>
+        <label>Email<input class="input" type="email" name="email" value="{{ user.email }}" required></label>
+        <label>Phone<input class="input" name="phone" value="{{ client_company.phone }}"></label>
+        <button class="button" type="submit">Save Profile</button>
+      </form>
+    </article>
+    <article class="card">
+      <div class="card-header"><h2 class="card-title">Preferences</h2></div>
+      <form method="post" class="form-grid">{% csrf_token %}<input type="hidden" name="action" value="update_preferences">
+        <label>Default market<input class="input" name="default_market" value="{{ company_settings.default_market }}"></label>
+        <label>Timezone<input class="input" name="timezone" value="{{ company_settings.timezone }}"></label>
+        <label><input type="checkbox" name="email_notifications"{% if company_settings.email_notifications %} checked{% endif %}> Email notifications</label>
+        <label><input type="checkbox" name="watchlist_alerts"{% if company_settings.watchlist_alerts %} checked{% endif %}> Watchlist alerts</label>
+        <button class="button" type="submit">Save Preferences</button>
+      </form>
+    </article>
+    <article class="card">
+      <div class="card-header"><h2 class="card-title">Alert Settings</h2></div>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="update_alerts">
+        {% for alert in alert_settings %}<div class="toggle-row"><label><input type="checkbox" name="alert_{{ alert.alert_type }}_enabled"{% if alert.enabled %} checked{% endif %}> {{ alert.get_alert_type_display }}</label><input class="input threshold-input" type="number" min="0" step="0.01" name="alert_{{ alert.alert_type }}_threshold" value="{{ alert.threshold }}" aria-label="{{ alert.get_alert_type_display }} threshold"></div>{% endfor %}
+        <button class="button" type="submit">Save Alerts</button>
+      </form>
+      <a class="outline-button" href="{% url 'password_change' %}">Change Password</a>
+    </article>
+  </section>
+{% endif %}
+</main>
+{% endblock %}
+

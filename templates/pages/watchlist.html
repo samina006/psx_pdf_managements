@@ -1,0 +1,15 @@
+﻿{% extends 'base.html' %}
+{% block title %}Watchlist - PSX Daily Market{% endblock %}
+{% block content %}
+<header class="topbar"><button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button><div><h1>Watchlist</h1><p>Your isolated stock watchlist and alerts</p></div>{% if not admin_without_company and 'watchlist_management' in allowed_modules %}<form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="add"><input class="input" name="symbol" placeholder="Symbol" required><button class="button" type="submit">Add Stock</button></form>{% endif %}</header>
+<main class="content">
+{% if admin_without_company %}<div class="empty-state">Administrator accounts manage company watchlists through Company Settings.</div>{% else %}
+<section class="grid grid-4"><article class="stat-card"><div><p class="stat-label">Total Stocks</p><p class="stat-value">{{ total_count }}</p></div></article><article class="stat-card"><div><p class="stat-label">Price Up</p><p class="stat-value">{{ up_count }}</p></div></article><article class="stat-card"><div><p class="stat-label">Price Down</p><p class="stat-value">{{ down_count }}</p></div></article><article class="stat-card"><div><p class="stat-label">Unchanged / Missing</p><p class="stat-value">{{ unchanged_count }}</p></div></article></section>
+<section class="grid" style="grid-template-columns:minmax(0,1fr) 340px;align-items:start;">
+  <article class="card table-card"><div class="card-header"><h2 class="card-title">My Watchlist</h2></div><table><thead><tr><th>Symbol</th><th>Company</th><th>Sector</th><th>Price</th><th>Change %</th><th>Volume</th><th></th></tr></thead><tbody>{% for row in watchlist_rows %}<tr><td><strong>{{ row.entry.symbol }}</strong></td>{% if row.record %}<td>{{ row.record.company_name }}</td><td>{{ row.record.sector|default:'Unknown' }}</td><td>{{ row.record.price|default:'-' }}</td><td><span class="badge {% if row.record.change_percent > 0 %}success{% elif row.record.change_percent < 0 %}danger{% endif %}">{{ row.record.change_percent|default:'-' }}%</span></td><td title="{{ row.record.volume|default:'-' }}">{{ row.record.volume|compact_number }}</td>{% else %}<td colspan="5">No current market data.</td>{% endif %}<td>{% if 'watchlist_management' in allowed_modules %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="remove"><input type="hidden" name="symbol" value="{{ row.entry.symbol }}"><button class="ghost-button" type="submit">Remove</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="7">No stocks in your watchlist.</td></tr>{% endfor %}</tbody></table></article>
+  <article class="card"><div class="card-header"><h2 class="card-title">Recent Alerts</h2></div><div class="list-stack">{% for alert in alerts %}<div class="list-item"><div><strong>{{ alert.symbol }}</strong><div class="rank-meta">{{ alert.message }}</div></div><span class="badge">{{ alert.get_email_status_display }}</span></div>{% empty %}<p class="empty-state">No alerts yet.</p>{% endfor %}</div></article>
+</section>
+{% endif %}
+</main>
+{% endblock %}
+

@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}Market Comparison{% endblock %}
+{% block content %}
+        <header class="topbar">
+          <button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button>
+          <div>
+            <h1>Market Comparison</h1>
+            <p>Compare market data between two different dates</p>
+          </div>
+          <div class="topbar-actions"><form method="get"><select name="date" class="outline-button" aria-label="Select comparison date" data-auto-submit>{% for available_date in available_dates %}<option value="{{ available_date|date:'Y-m-d' }}" {% if current_pdf.report_date == available_date %}selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>{% empty %}<option value="">No reports available</option>{% endfor %}</select></form><button class="icon-button" data-theme-toggle>&#9728;</button></div>
+        </header>
+        <main class="content">
+          {% if invalid_date %}<section class="card"><p class="danger-text">The requested report date is invalid. Select a processed report date.</p></section>{% endif %}
+          <section class="grid grid-5">
+            <article class="stat-card"><div><p class="stat-label">Total Stocks</p><p class="stat-value">{{ total_stocks }}</p><p class="stat-helper">{% if previous_pdf %}vs {{ previous_pdf.report_date|date:'d-M-Y' }}{% else %}No previous report{% endif %}</p></div><div class="stat-icon">&#9679;</div></article>
+            <article class="stat-card"><div><p class="stat-label">Price Up</p><p class="stat-value">{{ price_up_count }}</p><p class="stat-helper">{{ price_up_percentage }}% of compared</p></div><div class="stat-icon">&#8593;</div></article>
+            <article class="stat-card"><div><p class="stat-label">Price Down</p><p class="stat-value">{{ price_down_count }}</p><p class="stat-helper">{{ price_down_percentage }}% of compared</p></div><div class="stat-icon">&#8595;</div></article>
+            <article class="stat-card"><div><p class="stat-label">Unchanged</p><p class="stat-value">{{ unchanged_count }}</p><p class="stat-helper">{{ unchanged_percentage }}% of compared</p></div><div class="stat-icon">&#8722;</div></article>
+            <article class="stat-card"><div><p class="stat-label">New Entries</p><p class="stat-value">{{ new_entry_count }}</p><p class="stat-helper">vs previous report</p></div><div class="stat-icon">&#43;</div></article>
+          </section>
+          <section class="grid" style="grid-template-columns:1fr;align-items:start;">
+            <section class="card table-card">
+              <div class="card-header"><h2 class="card-title">Top 10 Stocks by Price Change %</h2></div>
+              <table><thead><tr><th>Symbol</th><th>Company</th><th>Sector</th><th>Price</th><th>Change %</th></tr></thead><tbody>{% for stock in top_price_changes %}<tr><td><strong>{{ stock.symbol }}</strong></td><td><span class="truncate-cell" title="{{ stock.company_name }}">{{ stock.company_name }}</span></td><td><span class="truncate-cell" title="{{ stock.sector|default:'-' }}">{{ stock.sector|default:'-' }}</span></td><td>{{ stock.current_price|floatformat:2 }}</td><td><span class="badge {% if stock.change_percent >= 0 %}success{% else %}danger{% endif %}">{% if stock.change_percent > 0 %}+{% endif %}{{ stock.change_percent|floatformat:2 }}%</span></td></tr>{% empty %}<tr><td colspan="5">No comparable records found.</td></tr>{% endfor %}</tbody></table>
+            </section>
+          </section>
+          <section class="grid grid-3">
+            <article class="card"><div class="card-header"><h2 class="card-title">Biggest Gainers</h2></div><div class="list-stack">{% for stock in biggest_gainers %}<p class="badge success" style="width:fit-content;">{{ stock.symbol }} +{{ stock.change_percent|floatformat:2 }}%</p>{% empty %}<p>No gainers found.</p>{% endfor %}</div></article>
+            <article class="card"><div class="card-header"><h2 class="card-title">New &amp; Removed Comparison</h2></div><div class="grid" style="grid-template-columns:1fr 1fr;gap:1rem;"><div><strong>Newly Added</strong>{% for stock in new_entries %}<p>{{ stock.symbol }}</p>{% empty %}<p>None</p>{% endfor %}</div><div><strong>Removed</strong>{% for stock in removed_entries %}<p>{{ stock.symbol }}</p>{% empty %}<p>None</p>{% endfor %}</div></div></article>
+            <article class="card chart-card">
+              <div class="card-header">
+                <h2 class="card-title">Sector Comparison</h2>
+                {% if previous_pdf %}<p class="card-subtitle">Compared with {{ previous_pdf.report_date|date:'d-M-Y' }}</p>{% endif %}
+              </div>
+              <div class="comparison-legend" aria-label="Sector comparison legend">
+                <button type="button" class="legend-pill previous-legend" data-date-label="Previous PDF: {{ previous_pdf.report_date|date:'d-M-Y' }}">Previous</button>
+                <button type="button" class="legend-pill current-legend" data-date-label="Current PDF: {{ current_pdf.report_date|date:'d-M-Y' }}">Current</button>
+              </div>
+              <div class="comparison-focus" id="comparison-date-focus">Current PDF: {% if current_pdf %}{{ current_pdf.report_date|date:'d-M-Y' }}{% else %}Not selected{% endif %}</div>
+              <div class="comparison-bar-chart" style="overflow-x:auto; overflow-y:hidden; padding-bottom:0.5rem;">
+                {% for sector in sector_rows %}
+                  <div class="comparison-bar">
+                    <div class="comparison-track">
+                      <div class="comparison-fill previous-fill" data-label="Previous PDF" data-date="{{ previous_pdf.report_date|date:'d-M-Y' }}" title="Previous PDF: {{ previous_pdf.report_date|date:'d-M-Y' }} - {{ sector.label }}" style="height: {{ sector.previous_height }}%;"></div>
+                      <div class="comparison-fill current-fill" data-label="Current PDF" data-date="{{ current_pdf.report_date|date:'d-M-Y' }}" title="Current PDF: {{ current_pdf.report_date|date:'d-M-Y' }} - {{ sector.label }}" style="height: {{ sector.height }}%;"></div>
+                    </div>
+                    <div class="bar-labels">
+                      <span class="comparison-sector-name" title="{{ sector.label }}" aria-label="{{ sector.label }}"></span>
+                      <small title="Sector: {{ sector.label }} &bull; Current: {{ sector.current_count }} &bull; Previous: {{ sector.previous_count }}">{{ sector.current_count }} / {{ sector.previous_count }}</small>
+                    </div>
+                  </div>
+                {% empty %}
+                  <p>No sector data available.</p>
+                {% endfor %}
+              </div>
+            </article>
+          </section>
+        </main>
+      {% endblock %}
+
+

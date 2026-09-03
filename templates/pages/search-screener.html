@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Search & Screener{% endblock %}
+{% block content %}
+        <header class="topbar">
+          <button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button>
+          <div>
+            <h1>Search &amp; Screener</h1>
+            <p>Find stocks using advanced filters and create custom screens</p>
+          </div>
+          <form method="get" class="topbar-actions"><input type="hidden" name="q" value="{{ filters.q }}" /><input type="hidden" name="sector" value="{{ filters.sector }}" /><input class="outline-button" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" data-auto-submit aria-label="Select report date" /><button class="icon-button" type="button" data-theme-toggle>&#9728;</button></form>
+        </header>
+        <main class="content">
+          {% if invalid_date %}<section class="card"><p class="danger-text">The requested report date is invalid. No market data was selected.</p></section>{% endif %}
+          <div class="grid" style="grid-template-columns:1fr;align-items:start;">
+            <div class="content" style="padding:0;gap:1rem;">
+              <form class="card" method="get">
+                <div class="card-header"><h2 class="card-title">Advanced Filters</h2><div class="section-row"><a class="outline-button" href="{% url 'search-screener' %}">Reset</a><button class="button" type="submit">Search</button></div></div>
+                <div class="form-grid">
+                  <label>Symbol / Company<input class="input" name="q" value="{{ filters.q }}" placeholder="Search..." /></label>
+                  <label>Sector<input class="input" name="sector" value="{{ filters.sector }}" placeholder="Any" /></label>
+                  <label>Minimum Price<input class="input" type="number" step="0.01" name="min_price" value="{{ filters.min_price }}" placeholder="Any" /></label>
+                  <label>Maximum Price<input class="input" type="number" step="0.01" name="max_price" value="{{ filters.max_price }}" placeholder="Any" /></label>
+                  <label>Minimum Change %<input class="input" type="number" step="0.01" name="min_change" value="{{ filters.min_change }}" placeholder="Any" /></label>
+                  <label>Maximum Change %<input class="input" type="number" step="0.01" name="max_change" value="{{ filters.max_change }}" placeholder="Any" /></label>
+                  <label>Minimum Volume<input class="input" type="number" min="0" name="min_volume" value="{{ filters.min_volume }}" placeholder="Any" /></label>
+                </div>
+              </form>
+              <section class="card table-card">
+                <div class="card-header"><h2 class="card-title">{{ result_count }} Search Results</h2></div>
+                <table><thead><tr><th>Symbol</th><th>Company</th><th>Sector</th><th>Price</th><th>Change %</th><th>Volume</th><th>Trend</th></tr></thead><tbody>{% for record in records %}<tr><td><strong>{{ record.symbol }}</strong></td><td>{{ record.company_name }}</td><td>{{ record.sector|default:'-' }}</td><td>{% if record.price is not None %}{{ record.price|floatformat:2 }}{% else %}-{% endif %}</td><td><span class="badge {% if record.change_percent is not None and record.change_percent < 0 %}danger{% else %}success{% endif %}">{% if record.change_percent is not None and record.change_percent > 0 %}+{% endif %}{{ record.change_percent|default:'-' }}{% if record.change_percent is not None %}%{% endif %}</span></td><td title="{{ record.volume|default:'-' }}">{{ record.volume|compact_number }}</td><td><span class="badge {% if record.change_percent is not None and record.change_percent < 0 %}danger{% else %}success{% endif %}">{% if record.change_percent is not None and record.change_percent < 0 %}Down{% else %}Up{% endif %}</span></td></tr>{% empty %}<tr><td colspan="7" style="text-align:center;color:var(--muted-foreground);">No matching stocks found.</td></tr>{% endfor %}</tbody></table>
+                {% if paginator.num_pages > 1 %}<div class="card-header" style="margin-top:1rem;justify-content:center;"><nav class="section-row" aria-label="Pagination">{% if page_obj.has_previous %}<a class="outline-button" href="?{{ filter_querystring }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}<span>Page {{ page_obj.number }} of {{ paginator.num_pages }}</span>{% if page_obj.has_next %}<a class="outline-button" href="?{{ filter_querystring }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}</nav></div>{% endif %}
+              </section>
+            </div>
+          </div>
+        </main>
+      {% endblock %}
+
+
