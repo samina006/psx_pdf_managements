@@ -1,32 +1,30 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block content %}
   <header class="topbar">
     <button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button>
     <div><h1>Company Analysis</h1><p>Detailed analysis, history, trends and momentum</p></div>
     <div class="topbar-actions">
-            <form method="get" style="display:inline-flex; align-items:center; gap:0.5rem;">
-              <select name="date" class="outline-button" data-auto-submit>
-                {% for available_date in available_dates %}
-                  <option value="{{ available_date|date:'Y-m-d' }}" {% if selected_date == available_date %}selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>
-                {% endfor %}
-              </select>
-              {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}" />{% endif %}
-              {% if selected_status and selected_status != 'all' %}
-                <input type="hidden" name="status" value="{{ selected_status }}" />
-              {% endif %}
-            </form>
-            <button class="icon-button" data-theme-toggle>&#9728;</button>
-          </div>
+      <form method="get">
+        <input type="hidden" name="page_size" value="{{ pagination_page_size }}">
+        <select name="date" class="outline-button" aria-label="Select company analysis date" data-auto-submit>
+          {% if invalid_date and request.GET.date %}<option value="{{ request.GET.date }}" selected>Invalid date</option>{% endif %}
+          {% if selected_date and not selected_date_available %}<option value="{{ selected_date|date:'Y-m-d' }}" selected>{{ selected_date|date:'d-M-Y' }} (No eligible data)</option>{% endif %}
+          {% for available_date in available_dates %}<option value="{{ available_date|date:'Y-m-d' }}"{% if selected_date == available_date %} selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>{% empty %}{% if not selected_date %}<option value="">No market dates available</option>{% endif %}{% endfor %}
+        </select>
+        {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
+      </form>
+      <button class="icon-button" data-theme-toggle>&#9728;</button>
+    </div>
   </header>
   <main class="content">
-    <form class="analysis-toolbar" method="get">
+    <form class="analysis-toolbar" id="company-analysis-search-form" method="get">
       {% if selected_date %}<input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}" />{% endif %}
-      <div class="company-symbol-picker" data-symbol-picker>
-        <input class="input" name="q" type="text" value="{{ search_query }}" placeholder="Enter Symbol or Company Name..." autocomplete="off" data-symbol-input aria-controls="company-analysis-symbol-options" aria-expanded="false" />
-        <div class="symbol-options" id="company-analysis-symbol-options" role="listbox" hidden>
-          {% for symbol in symbol_options %}<button type="button" class="symbol-option" role="option" data-symbol="{{ symbol }}">{{ symbol }}</button>{% endfor %}
-        </div>
+      <input type="hidden" name="page_size" value="{{ pagination_page_size }}">
+      <div class="company-symbol-picker">
+        <input class="input" id="company-analysis-search" name="q" type="search" value="{{ search_query }}" placeholder="Enter Symbol or Company Name..." autocomplete="off" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="company-analysis-suggestions" />
+        <ul class="symbol-options" id="company-analysis-suggestions" role="listbox" aria-label="Matching companies" hidden></ul>
       </div>
       <input class="input" type="text" value="{% if company %}{{ company.symbol }} - {{ company.company_name }}{% endif %}" placeholder="Selected company" readonly />
       <button class="button" title="Search">Search</button>
@@ -41,31 +39,49 @@
         <div class="company-avatar">{% if company %}{{ company.symbol|slice:":2" }}{% else %}--{% endif %}</div>
         <h2 class="company-symbol">{% if company %}{{ company.symbol }}{% else %}No company selected{% endif %}</h2>
         <p class="company-name" title="{% if company %}{{ company.company_name }}{% endif %}">{% if company %}{{ company.company_name }}{% else %}Search a saved symbol or company name above{% endif %}</p>
-        <div class="section-row" style="margin-top:.7rem;"><span class="badge success">{% if company %}Saved{% else %}No data{% endif %}</span><span class="badge primary">{% if company %}{{ company.pdf_document.report_date|date:"d-M-Y" }}{% endif %}</span></div>
+        <div class="section-row" style="margin-top:.7rem;"><span class="badge success">{% if company %}Saved{% else %}No data{% endif %}</span><span class="badge primary">{% if company %}{{ company.market_date|date:"d-M-Y" }}{% endif %}</span>{% if company.source_label %}<span class="badge neutral">{{ company.source_label }}</span>{% endif %}{% if company.classification_code %}<span class="badge neutral">Code {{ company.classification_code }}</span>{% endif %}</div>
       </div>
       <div class="metric-grid">
         <div class="metric"><div class="label">Current Price (PKR)</div><div class="value">{% if company.price is not None %}{{ company.price|floatformat:2 }}{% else %}-{% endif %}</div><div class="helper">{% if company.change_value is not None %}{{ company.change_value|floatformat:2 }} ({% if company.change_percent is not None %}{{ company.change_percent|floatformat:2 }}%{% endif %}){% else %}No change data{% endif %}</div></div>
         <div class="metric"><div class="label">Previous Close</div><div class="value">{% if previous_record and previous_record.price is not None %}{{ previous_record.price|floatformat:2 }}{% else %}-{% endif %}</div><div class="helper">{% if previous_record %}Previous saved session{% else %}No previous session{% endif %}</div></div>
         <div class="metric"><div class="label">Volume</div><div class="value" title="{{ company.volume }}">{% if company.volume is not None %}{{ company.volume|compact_number }}{% else %}-{% endif %}</div><div class="helper">{% if company %}Saved trading volume{% else %}No volume data{% endif %}</div></div>
+        <div class="metric"><div class="label">Open</div><div class="value">{% if company.open_price is not None %}{{ company.open_price|floatformat:2 }}{% else %}-{% endif %}</div></div>
+        <div class="metric"><div class="label">High</div><div class="value">{% if company.high_price is not None %}{{ company.high_price|floatformat:2 }}{% else %}-{% endif %}</div></div>
+        <div class="metric"><div class="label">Low</div><div class="value">{% if company.low_price is not None %}{{ company.low_price|floatformat:2 }}{% else %}-{% endif %}</div></div>
+        <div class="metric"><div class="label">Close</div><div class="value">{% if company.close_price is not None %}{{ company.close_price|floatformat:2 }}{% else %}-{% endif %}</div></div>
       </div>
-      <div class="info-block score-card"><strong>Momentum score</strong><div class="score-value">{% if company.change_percent is not None %}{{ company.change_percent|floatformat:0 }}{% else %}-{% endif %}</div><div class="stat-helper">{% if company %}Based on the selected PDF market record.{% else %}Search to view saved market data.{% endif %}</div></div>
+      <div class="info-block score-card"><strong>Momentum score</strong><div class="score-value">{% if company.change_percent is not None %}{{ company.change_percent|floatformat:0 }}{% else %}-{% endif %}</div><div class="stat-helper">{% if company %}Based on the selected market record.{% else %}Search to view saved market data.{% endif %}</div></div>
     </div></section>
 
     <section class="grid grid-3">
       <article class="card"><div class="card-header"><h2 class="card-title">Price &amp; Change Summary</h2></div><div class="metric-grid">
-        <div class="metric"><div class="label">Change %</div><div class="value">{% if company.change_percent is not None %}{{ company.change_percent|floatformat:2 }}%{% else %}-{% endif %}</div><div class="helper">{% if company %}{{ company.pdf_document.report_date|date:"d-M-Y" }}{% endif %}</div></div>
+        <div class="metric"><div class="label">Change %</div><div class="value">{% if company.change_percent is not None %}{{ company.change_percent|floatformat:2 }}%{% else %}-{% endif %}</div><div class="helper">{% if company %}{{ company.market_date|date:"d-M-Y" }}{% endif %}</div></div>
         <div class="metric"><div class="label">Change Value</div><div class="value">{% if company.change_value is not None %}{{ company.change_value|floatformat:2 }}{% else %}-{% endif %}</div><div class="helper">Price change</div></div>
-        <div class="metric"><div class="label">Latest Price</div><div class="value">{% if company.price is not None %}{{ company.price|floatformat:2 }}{% else %}-{% endif %}</div><div class="helper">Latest saved session</div></div>
+        <div class="metric"><div class="label">Selected Price</div><div class="value">{% if company.price is not None %}{{ company.price|floatformat:2 }}{% else %}-{% endif %}</div><div class="helper">Selected market date</div></div>
         <div class="metric"><div class="label">Saved Sessions</div><div class="value">{{ history_count }}</div><div class="helper">Available history</div></div>
       </div></article>
       <article class="card chart-card"><div class="card-header"><h2 class="card-title">Price History (Saved Sessions)</h2></div><div class="bar-chart">{% for point in chart_points %}<div class="bar" title="{{ point.label }}: {{ point.price }}"><div class="bar-track"><div class="bar-fill" style="height: {{ point.height }}%;"></div></div><span>{{ point.label }}</span></div>{% empty %}<div style="color:var(--muted-foreground);">No saved price history available.</div>{% endfor %}</div></article>
-      <article class="card"><div class="card-header"><h2 class="card-title">Company Quick Info</h2></div><div style="display:flex;flex-direction:column;gap:.65rem;color:var(--muted-foreground);font-size:.95rem;"><p>Latest saved date: {% if company %}{{ company.pdf_document.report_date|date:"d-M-Y" }}{% else %}-{% endif %}</p><p>Previous close: {% if previous_record %}{{ previous_record.price|floatformat:2 }}{% else %}-{% endif %}</p><p>Saved sessions: {{ history_count }}</p><p>Symbol: {% if company %}{{ company.symbol }}{% else %}-{% endif %}</p></div></article>
+      <article class="card"><div class="card-header"><h2 class="card-title">Company Quick Info</h2></div><div style="display:flex;flex-direction:column;gap:.65rem;color:var(--muted-foreground);font-size:.95rem;"><p>Selected market date: {% if company %}{{ company.market_date|date:"d-M-Y" }}{% else %}-{% endif %}</p><p>Previous close: {% if previous_record %}{{ previous_record.price|floatformat:2 }}{% else %}-{% endif %}</p><p>Saved sessions: {{ history_count }}</p><p>Symbol: {% if company %}{{ company.symbol }}{% else %}-{% endif %}</p></div></article>
     </section>
 
-    <section class="card table-card"><div class="card-header"><h2 class="card-title">Recent Performance</h2></div><table><thead><tr><th>Symbol</th><th>Company</th><th>Sector</th><th>Price</th><th>Change %</th><th>Volume</th><th>Trend</th><th>Action</th></tr></thead><tbody>
-      {% for record in history %}<tr><td><strong>{{ record.symbol }}</strong></td><td>{{ record.company_name }}</td><td>{{ record.sector|default:'-' }}</td><td>{% if record.price is not None %}{{ record.price|floatformat:2 }}{% else %}-{% endif %}</td><td><span class="badge {% if record.change_percent is not None and record.change_percent < 0 %}danger{% else %}success{% endif %}">{% if record.change_percent is not None %}{{ record.change_percent|floatformat:2 }}%{% else %}-{% endif %}</span></td><td title="{{ record.volume }}">{% if record.volume is not None %}{{ record.volume|compact_number }}{% else %}-{% endif %}</td><td><span class="badge {% if record.change_percent is not None and record.change_percent < 0 %}danger{% else %}success{% endif %}">{% if record.change_percent is not None and record.change_percent < 0 %}Down{% else %}Up{% endif %}</span></td><td>{{ record.pdf_document.report_date|date:"d-M-Y" }}</td></tr>{% empty %}<tr><td colspan="8" style="text-align:center;color:var(--muted-foreground);">No saved company records available.</td></tr>{% endfor %}
-    </tbody></table>{% if history_paginator and history_paginator.num_pages > 1 %}<div class="card-header" style="margin-top:1rem;justify-content:center;"><nav aria-label="Pagination"><ul class="pagination" style="display:flex;gap:0.5rem;list-style:none;padding:0;margin:0;">{% if history_page_obj.has_previous %}<li><a class="outline-button" href="?page={{ history_page_obj.previous_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_date %}&date={{ selected_date|date:'Y-m-d' }}{% endif %}">Previous</a></li>{% endif %}{% for num in history_paginator.page_range %}<li><a class="outline-button pagination-link{% if num == history_page_obj.number %} active{% endif %}" href="?page={{ num }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_date %}&date={{ selected_date|date:'Y-m-d' }}{% endif %}"{% if num == history_page_obj.number %} aria-current="page" style="background:#2563eb;color:#fff;border-color:#2563eb;"{% endif %}>{{ num }}</a></li>{% endfor %}{% if history_page_obj.has_next %}<li><a class="outline-button" href="?page={{ history_page_obj.next_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if selected_date %}&date={{ selected_date|date:'Y-m-d' }}{% endif %}">Next</a></li>{% endif %}</ul></nav></div>{% endif %}</section>
+    <section class="card table-card"><div class="card-header"><h2 class="card-title">Recent Performance</h2></div><div class="market-table-scroll" role="region" aria-label="Recent company performance table" tabindex="0"><table><thead><tr><th>Date</th><th>Symbol</th><th>Company</th><th>Sector / Code</th><th>Source</th><th>Price</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Change %</th><th>Volume</th><th>Trend</th></tr></thead><tbody>
+      {% for record in history %}<tr><td>{{ record.market_date|date:"d-M-Y" }}</td><td><strong>{{ record.symbol }}</strong></td><td>{{ record.company_name }}</td><td>{% if record.sector %}{{ record.sector }}{% elif record.classification_code %}Code {{ record.classification_code }}{% else %}-{% endif %}</td><td>{{ record.source_label }}</td><td>{% if record.price is not None %}{{ record.price|floatformat:2 }}{% else %}-{% endif %}</td><td>{% if record.open_price is not None %}{{ record.open_price|floatformat:2 }}{% else %}-{% endif %}</td><td>{% if record.high_price is not None %}{{ record.high_price|floatformat:2 }}{% else %}-{% endif %}</td><td>{% if record.low_price is not None %}{{ record.low_price|floatformat:2 }}{% else %}-{% endif %}</td><td>{% if record.close_price is not None %}{{ record.close_price|floatformat:2 }}{% else %}-{% endif %}</td><td><span class="badge {% if record.change_percent is not None and record.change_percent < 0 %}danger{% else %}success{% endif %}">{% if record.change_percent is not None %}{{ record.change_percent|floatformat:2 }}%{% else %}-{% endif %}</span></td><td title="{{ record.volume }}">{% if record.volume is not None %}{{ record.volume|compact_number }}{% else %}-{% endif %}</td><td>{% if record.change_percent is None %}-{% elif record.change_percent < 0 %}Down{% else %}Up{% endif %}</td></tr>{% empty %}<tr><td colspan="13" style="text-align:center;color:var(--muted-foreground);">No saved company records available.</td></tr>{% endfor %}
+    </tbody></table></div>{% include "includes/pagination.html" %}</section>
   </main>
+{% endblock %}
+{% block scripts %}
+  <script src="{% static 'js/company-analysis-search.js' %}"></script>
+{% endblock %}
+{% block extra_head %}
+<style>
+  .symbol-options { list-style:none; }
+  .company-symbol-picker .symbol-options { max-height:16rem; overflow-y:auto; }
+  .company-symbol-picker .symbol-option { display:flex; min-height:2.4rem; flex-direction:column; justify-content:center; gap:.1rem; }
+  .company-symbol-picker .symbol-option span { overflow:hidden; color:var(--muted-foreground); font-size:.72rem; text-overflow:ellipsis; white-space:nowrap; }
+  .symbol-option.active { background:var(--muted); color:var(--primary); }
+  .symbol-option-empty { padding:.65rem; color:var(--muted-foreground); font-size:.75rem; }
+  #company-analysis-search-form [role="listbox"] { width:100%; }
+</style>
 {% endblock %}
 
 

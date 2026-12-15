@@ -1,0 +1,73 @@
+.explorer-controls {
+  display: grid;
+  gap: 1rem;
+}
+
+.quick-filters,
+.explorer-filter-row {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+.explorer-filter-row label {
+  display: grid;
+  gap: .35rem;
+  min-width: 10rem;
+}
+
+.explorer-filter-row .explorer-search-label {
+  flex: 1 1 16rem;
+}
+
+.explorer-search-wrap {
+  position: relative;
+  display: block;
+}
+
+.explorer-suggestions {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + .25rem);
+  right: 0;
+  left: 0;
+  max-height: 20rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: .25rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: var(--background);
+  box-shadow: 0 .6rem 1.5rem rgba(0,0,0,.35);
+  list-style: none;
+}
+
+.explorer-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  padding: .55rem .65rem;
+  border-radius: .4rem;
+  cursor: pointer;
+}
+
+.explorer-suggestion:hover,
+.explorer-suggestion.active {
+  background: var(--muted);
+}
+
+.explorer-suggestion span,
+.explorer-suggestion-empty {
+  color: var(--muted-foreground);
+  font-size: .75rem;
+}
+
+.explorer-suggestion-empty {
+  padding: .65rem;
+}
+
+.is-disabled {
+  opacity: .55;
+  pointer-events: none;
+}

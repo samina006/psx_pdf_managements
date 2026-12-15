@@ -1,0 +1,40 @@
+.table-card {
+  overflow: visible;
+}
+
+.market-table-scroll {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: 450px;
+  max-height: min(450px, 70vh);
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+
+.market-table-scroll > table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.market-table-scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: color-mix(in srgb, var(--muted) 78%, var(--card-solid));
+}
+
+.market-table-scroll thead tr:nth-child(2) th {
+  top: 45px;
+}
+
+.market-table-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

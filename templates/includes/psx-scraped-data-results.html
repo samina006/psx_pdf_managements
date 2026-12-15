@@ -1,0 +1,12 @@
+<div class="market-table-scroll" role="region" aria-label="Imported PSX records table" tabindex="0">
+  <table>
+    <thead><tr><th>Symbol</th><th>Company</th><th>Classification</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Verification Status</th></tr></thead>
+    <tbody>{% for record in record_rows %}<tr>
+      <td><strong>{{ record.symbol }}</strong></td><td><span class="truncate-cell">{{ record.company_name }}</span></td>
+      <td><span class="badge {% if record.regular_equity %}success{% elif record.classification_label == 'Unknown classification — review' %}warning{% else %}neutral{% endif %}">{{ record.classification_code|default:"—" }}</span><br><small>{{ record.classification_label }}</small></td>
+      <td>{% if record.open_price is not None %}{{ record.open_price|floatformat:2 }}{% else %}&mdash;{% endif %}</td><td>{% if record.high_price is not None %}{{ record.high_price|floatformat:2 }}{% else %}&mdash;{% endif %}</td><td>{% if record.low_price is not None %}{{ record.low_price|floatformat:2 }}{% else %}&mdash;{% endif %}</td><td>{% if record.close_price is not None %}{{ record.close_price|floatformat:2 }}{% else %}&mdash;{% endif %}</td><td>{% if record.volume is not None %}{{ record.volume|compact_number }}{% else %}&mdash;{% endif %}</td>
+      <td><span class="badge {% if record.verified %}success{% else %}neutral{% endif %}">{{ record.verification_status }}</span></td>
+    </tr>{% empty %}<tr><td colspan="9">No imported records match this filter and search.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% include "includes/pagination.html" %}

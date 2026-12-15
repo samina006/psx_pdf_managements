@@ -1,0 +1,28 @@
+<section class="card" aria-label="Market data coverage">
+  <div class="section-row">
+    <strong>Market date: {% if selected_date %}{{ selected_date|date:'d-M-Y' }}{% else %}None available{% endif %}</strong>
+    <span class="badge primary">{{ market_source }}</span>
+    <span class="badge {% if market_complete %}success{% else %}neutral{% endif %}">{{ market_status }}</span>
+    <span>{{ available_record_count }} available symbols · {{ market_psx_count }} PSX prices · {{ market_pdf_count }} PDF prices</span>
+  </div>
+  {% if activation_required %}<p class="app-message warning">Market database activation is required. The common market schema has not been applied. Existing PDFs remain available in PDF Management. No migration or import runs automatically.</p>
+  {% elif invalid_date %}<p class="app-message warning">The selected date is invalid. No other date's prices are shown.</p>
+  {% elif unavailable_date %}<p class="app-message warning">No market data is available for the requested date. Select an available published date.</p>
+  {% elif not market_available %}<p class="empty-state">No published market data is available. PDF uploads are optional; published PSX data can be used without PDFs.</p>
+  {% else %}
+    {% if market_partial %}<p class="app-message warning"><strong>Partial-market statistics.</strong> Rankings, breadth and counts describe the available verified sample, not the entire market. Historical PDF coverage is not certified as a complete market.</p>{% endif %}
+    <p class="stat-helper">Displayed PSX price is verified official Close. Missing values stay unavailable. Stock statistics exclude derivatives; volume totals include only confirmed cash security units. Unknown changes are not unchanged.</p>
+    {% if market_coverage %}<p>PSX source rows: {{ market_coverage.source_rows }} · Numeric-ready: {{ market_coverage.numeric_ready_rows }} · Held: {{ market_coverage.numeric_holds|length }} · Quarantined: {{ market_coverage.quarantined_rows|length }} · Missing: {{ market_coverage.missing_symbols|length }}</p>{% endif %}
+    {% for limitation in market_limitations %}<p class="stat-helper">{{ limitation }}</p>{% endfor %}
+    {% if comparison_partial or market_partial %}{% if previous_date %}<p class="stat-helper">Comparison with {{ previous_date|date:'d-M-Y' }} describes observed coverage. Symbols absent from a partial sample are not confirmed listings or delistings.</p>{% endif %}{% endif %}
+    {% if market_coverage.numeric_holds or market_coverage.quarantined_rows or market_coverage.missing_symbols %}
+    <details><summary>Unresolved data quality and excluded records</summary>
+      {% for symbol, reason in market_coverage.numeric_holds.items %}<p>{{ symbol }}: {{ reason }}</p>{% endfor %}
+      {% for row in market_coverage.quarantined_rows %}<p>Source line {{ row.line }}: {{ row.reason }}</p>{% endfor %}
+      {% for symbol in market_coverage.missing_symbols %}<p>{{ symbol }}: absent from source archive; no record created.</p>{% endfor %}
+    </details>{% endif %}
+    {% if movement_count is not None %}<p class="stat-helper">Verified change sample: {{ movement_count }} · Change unavailable: {{ unknown_change_count }} · Derivatives excluded from stock statistics: {{ excluded_derivative_count }}</p>{% endif %}
+    {% if range_limitations %}<details><summary>Coverage for each date in the selected range</summary>{% for day in range_limitations %}<p>{{ day.market_date|date:'d-M-Y' }}: {{ day.status }}{% for limitation in day.limitations %} · {{ limitation }}{% endfor %}</p>{% endfor %}</details>{% endif %}
+    {% if historical_coverage %}<p class="stat-helper">History coverage: {% for day in historical_coverage %}{{ day.market_date|date:'d-M-Y' }} {{ day.status }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  {% endif %}
+</section>

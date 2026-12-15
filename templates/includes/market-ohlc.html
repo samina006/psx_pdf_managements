@@ -1,0 +1,8 @@
+<section class="card table-card">
+  <div class="card-header"><h2 class="card-title">Verified market prices</h2><span class="stat-helper">Official OHLC where available; PDF reported prices remain labeled.</span></div>
+  <div class="market-table-scroll" role="region" aria-label="Verified market prices table" tabindex="0">
+    <table><thead><tr><th>Symbol</th><th>Date</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Displayed price</th><th>Volume</th><th>Source / basis</th></tr></thead>
+      <tbody>{% for row in ohlc_rows %}<tr><td><a href="{% url 'company-analysis' %}?date={{ row.market_date|date:'Y-m-d' }}&amp;q={{ row.symbol|urlencode }}">{{ row.symbol }}</a></td><td>{{ row.market_date|date:'d-M-Y' }}</td><td>{{ row.open_price|default_if_none:'—' }}</td><td>{{ row.high_price|default_if_none:'—' }}</td><td>{{ row.low_price|default_if_none:'—' }}</td><td>{{ row.close_price|default_if_none:'—' }}</td><td>{{ row.price|default_if_none:'—' }}</td><td>{{ row.volume|default_if_none:'—' }}</td><td>{{ row.source_label }} / {{ row.price_kind }}</td></tr>{% empty %}<tr><td colspan="9">No eligible market records for this date.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>

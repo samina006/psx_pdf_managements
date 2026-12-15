@@ -1,0 +1,211 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Market Data Scraper{% endblock %}
+{% block content %}
+<header class="topbar">
+  <div>
+    <h1>Market Data Scraper</h1>
+    <p>Choose an existing workflow to validate and import PSX market data.</p>
+  </div>
+</header>
+<main class="content">
+  <section class="card priority-card" aria-labelledby="priority-heading">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title" id="priority-heading">Default Data Source Priority</h2>
+        <p class="card-subtitle">Application-wide preference; it does not change existing page data or import history.</p>
+      </div>
+      <span class="badge primary">Current: {{ current_priority_label }}</span>
+    </div>
+    {% if can_manage_priority %}
+    <form method="post" aria-label="Save default data source priority">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="priority">
+      <input type="hidden" name="source" value="{{ source_filter }}">
+      <input type="hidden" name="history_page" value="{{ history_page.number }}">
+      <input type="hidden" name="history_page_size" value="{{ pagination_page_size }}">
+      <input type="hidden" name="date" value="{{ history_date }}">
+      <fieldset class="priority-options">
+        <legend class="sr-only">Choose the default data source priority</legend>
+        {% for radio in priority_form.priority %}
+          <label class="priority-option" for="{{ radio.id_for_label }}">
+            {{ radio.tag }}<span>{{ radio.choice_label }}</span>
+          </label>
+        {% endfor %}
+      </fieldset>
+      {% if priority_form.priority.errors %}<p class="badge danger" role="alert">{{ priority_form.priority.errors }}</p>{% endif %}
+      <button class="button" type="submit">Save Priority</button>
+    </form>
+    {% else %}
+    <p class="priority-readonly">Current priority: <strong>{{ current_priority_label }}</strong>. Only staff or superusers can change this application-wide setting.</p>
+    {% endif %}
+  </section>
+  <section class="grid grid-2" aria-label="Market data scraper workflows">
+    <article class="card scraper-card psx-inline-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">PSX Scraper</h2>
+          <p class="card-subtitle">Official PSX market-summary archives</p>
+        </div>
+        <span class="badge primary">PSX .Z</span>
+      </div>
+      {% if not can_commit_psx %}<p class="info-block">Scrape &amp; Import requires staff/admin access or the existing import permissions.</p>{% endif %}
+      {% if psx_error %}<p class="badge danger" role="alert">{{ psx_error }}</p>{% endif %}
+      <form method="post" aria-label="Scrape and import PSX market data">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="psx_import">
+        <input type="hidden" name="source" value="{{ source_filter }}">
+        <input type="hidden" name="history_page" value="{{ history_page.number }}">
+        <input type="hidden" name="history_page_size" value="{{ pagination_page_size }}">
+        <input type="hidden" name="date" value="{{ history_date }}">
+        <div class="section-row">
+          <label for="{{ psx_form.market_date.id_for_label }}">Market date</label>
+          {{ psx_form.market_date }}
+          <button class="button" type="submit" data-psx-submit data-loading-label="Scraping and importing…">Scrape &amp; Import</button>
+        </div>
+        {{ psx_form.market_date.errors }}{{ psx_form.non_field_errors }}
+      </form>
+      {% if psx_selected_date %}<p class="card-subtitle" aria-live="polite">Selected market date: <strong>{{ psx_selected_date|date:"Y-m-d" }}</strong></p>{% endif %}
+    </article>
+
+    <article class="card scraper-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">PDF Scraper</h2>
+          <p class="card-subtitle">Existing PDF upload and extraction workflow</p>
+        </div>
+        <span class="badge neutral">PDF reports</span>
+      </div>
+      <p>Upload an existing market-report PDF through the established validation, extraction and duplicate-file protection flow.</p>
+      <ul>
+        <li>Existing PDF file validation and processing</li>
+        <li>Duplicate-file detection remains enabled</li>
+        <li>Processed reports stay in the existing PDF library</li>
+      </ul>
+      {% if pdf_error %}<p class="badge danger" role="alert">{{ pdf_error }}</p>{% endif %}
+      {% if pdf_success %}<p class="badge success" role="status">{{ pdf_success }}</p>{% endif %}
+      <form method="post" enctype="multipart/form-data" aria-label="Upload PDF inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="pdf_upload">
+        <input type="hidden" name="source" value="{{ source_filter }}">
+        <input type="hidden" name="history_page" value="{{ history_page.number }}">
+        <input type="hidden" name="history_page_size" value="{{ pagination_page_size }}">
+        <input type="hidden" name="date" value="{{ history_date }}">
+        <label for="{{ pdf_form.file.id_for_label }}">Choose PDF File</label>
+        {{ pdf_form.file }}
+        {{ pdf_form.file.errors }}
+        <button class="button" type="submit">Upload PDF</button>
+      </form>
+    </article>
+  </section>
+  {% if psx_result %}
+    {% include 'includes/psx-import-summary.html' with summary=psx_result is_preview=False %}
+  {% endif %}
+  <section id="import-history" class="card history-card" aria-labelledby="history-heading" data-history-url="{% url 'market-data-scraper' %}">
+    <div class="card-header history-header">
+      <div>
+        <h2 class="card-title" id="history-heading">Market Data Import History</h2>
+        <p class="card-subtitle">Persisted PDF uploads and PSX scraper imports</p>
+      </div>
+      <div>
+        <strong>{{ history_paginator.count }}</strong> matching result{{ history_paginator.count|pluralize }}
+      </div>
+    </div>
+    <form method="get" class="history-filter-form" action="{% url 'market-data-scraper' %}" aria-label="Filter market data import history">
+      <input type="hidden" name="source" value="{{ source_filter }}">
+      <input type="hidden" name="history_page_size" value="{{ pagination_page_size }}">
+      <div class="history-date-field">
+        <label class="sr-only" for="history-date">Market date</label>
+        <input id="history-date" type="date" name="date" value="{{ history_date }}">
+      </div>
+      <nav class="history-filters" aria-label="Filter import history">
+        <a class="filter-chip{% if source_filter == 'all' %} active{% endif %}" href="?source=all&amp;history_page_size={{ pagination_page_size }}{% if history_date %}&amp;date={{ history_date|urlencode }}{% endif %}" aria-label="All Sources"{% if source_filter == 'all' %} aria-current="true"{% endif %}>All Sources</a>
+        <a class="filter-chip{% if source_filter == 'psx' %} active{% endif %}" href="?source=psx&amp;history_page_size={{ pagination_page_size }}{% if history_date %}&amp;date={{ history_date|urlencode }}{% endif %}" aria-label="PSX Scraper"{% if source_filter == 'psx' %} aria-current="true"{% endif %}>PSX Scraper</a>
+        <a class="filter-chip{% if source_filter == 'pdf' %} active{% endif %}" href="?source=pdf&amp;history_page_size={{ pagination_page_size }}{% if history_date %}&amp;date={{ history_date|urlencode }}{% endif %}" aria-label="PDF Scraper"{% if source_filter == 'pdf' %} aria-current="true"{% endif %}>PDF Scraper</a>
+      </nav>
+      <a class="history-reset{% if not history_date and source_filter == 'all' %} is-hidden{% endif %}" href="{% url 'market-data-scraper' %}?source=all&amp;history_page_size={{ pagination_page_size }}#import-history" aria-label="Clear date and source filters">Clear Date / Reset Filters</a>
+    </form>
+    <div class="market-table-scroll" role="region" aria-label="Market data import history table" tabindex="0">
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>Market Date</th>
+            <th>Source</th>
+            <th>Imported/Uploaded At</th>
+            <th>Status</th>
+            <th>Records Count</th>
+            <th>Verified Records</th>
+            <th>Held Records</th>
+            <th>Quarantined</th>
+            <th>View Data</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in history_page.object_list %}
+          <tr>
+            <td>{% if row.market_date %}{{ row.market_date|date:"Y-m-d" }}{% else %}N/A{% endif %}</td>
+            <td><span class="badge {% if row.source == 'psx' %}primary{% else %}neutral{% endif %}">{{ row.source_label }}</span></td>
+            <td>{{ row.timestamp|date:"Y-m-d H:i:s" }}</td>
+            <td>{{ row.status }}</td>
+            <td>{{ row.records_count }}</td>
+            <td>{% if row.source == 'psx' %}{{ row.verified_count }}{% else %}N/A{% endif %}</td>
+            <td>{% if row.source == 'psx' %}{{ row.held_count }}{% else %}N/A{% endif %}</td>
+            <td>{% if row.source == 'psx' %}{{ row.quarantined_count }}{% else %}N/A{% endif %}</td>
+            <td><a class="outline-button compact" href="{% url row.view_url_name row.view_pk %}?from=market-data-scraper&amp;source={{ source_filter }}{% if history_search %}&amp;q_history={{ history_search|urlencode }}{% endif %}{% if history_date %}&amp;date={{ history_date|urlencode }}{% endif %}&amp;history_page={{ history_page.number }}&amp;history_page_size={{ pagination_page_size }}">View Data</a></td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="9" class="history-empty">No import history found for this source.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "includes/pagination.html" with page_param="history_page" page_size_param="history_page_size" %}
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/market-data-history-filters.js' %}"></script>
+{% endblock %}
+{% block extra_head %}
+<style>
+  .priority-card form { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; }
+  .priority-options { display:flex; flex-wrap:wrap; gap:.75rem 1.25rem; margin:0; padding:0; border:0; }
+  .priority-option { display:flex; align-items:center; gap:.45rem; color:var(--foreground); font-size:.75rem; }
+  .priority-option input { accent-color:var(--primary); }
+  .priority-readonly { margin:0; color:var(--muted-foreground); font-size:.76rem; }
+  .scraper-card { display:flex; flex-direction:column; align-items:flex-start; gap:.75rem; }
+  .scraper-card p { margin:0; color:var(--muted-foreground); font-size:.76rem; line-height:1.55; }
+  .scraper-card ul { margin:0 0 .25rem; padding-left:1.15rem; color:var(--muted-foreground); font-size:.72rem; line-height:1.8; }
+  .history-card { margin-top:1rem; }
+  .history-header { align-items:center; gap:.75rem; }
+  .history-filter-form { display:flex; align-items:center; flex-wrap:wrap; gap:.45rem; margin:.6rem 0; }
+  .history-date-field { flex:0 0 auto; }
+  .history-date-field input { width:145px; min-height:2.1rem; padding:.35rem .5rem; border:1px solid var(--border); border-radius:.55rem; background:var(--background); color:var(--foreground); font:inherit; font-size:.72rem; }
+  .history-filters { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.15rem; padding:.2rem; border:1px solid var(--border); border-radius:.65rem; background:var(--background); }
+  .filter-chip { border:1px solid transparent; border-radius:.45rem; padding:.4rem .58rem; color:var(--muted-foreground); font-size:.7rem; text-decoration:none; white-space:nowrap; }
+  .filter-chip:hover { background:var(--muted); color:var(--foreground); }
+  .filter-chip.active { background:var(--primary); color:white; border-color:var(--primary); }
+  .history-reset { padding:.35rem .45rem; color:var(--muted-foreground); font-size:.7rem; text-decoration:none; white-space:nowrap; }
+  .history-reset:hover { color:var(--foreground); }
+  .is-hidden { display:none; }
+  #import-history[aria-busy="true"] { opacity:.72; }
+  .history-table { width:100%; border-collapse:separate; border-spacing:0; font-size:.75rem; }
+  .history-table th, .history-table td { padding:.7rem .55rem; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
+  .history-table th { color:var(--muted-foreground); font-weight:700; }
+  .history-empty { text-align:center !important; color:var(--muted-foreground); }
+  .compact { padding:.38rem .65rem; font-size:.72rem; }
+  .history-pagination { display:flex; align-items:center; justify-content:flex-end; gap:.75rem; margin-top:.75rem; color:var(--muted-foreground); font-size:.72rem; }
+  .scraper-card form { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; }
+  .scraper-card form label { width:100%; color:var(--foreground); font-size:.72rem; font-weight:700; }
+  @media (max-width: 760px) {
+    .history-header { flex-direction:row; align-items:flex-start; }
+    .history-filter-form { align-items:stretch; }
+    .history-date-field { flex:1 1 100%; }
+    .history-date-field input { width:100%; }
+    .history-filters { flex:1 1 100%; justify-content:stretch; }
+    .filter-chip { flex:1 1 0; text-align:center; }
+  }
+</style>
+{% endblock %}

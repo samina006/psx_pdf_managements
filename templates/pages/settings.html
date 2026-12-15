@@ -14,9 +14,9 @@
     </article>
     <article class="card table-card">
       <div class="card-header"><h2 class="card-title">Client Companies</h2></div>
-      <table><thead><tr><th>Company</th><th>Login</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
+      <div class="market-table-scroll" role="region" aria-label="Client companies table" tabindex="0"><table><thead><tr><th>Company</th><th>Login</th><th>Email</th><th>Status</th><th></th></tr></thead><tbody>
       {% for company in companies %}<tr><td>{{ company.company_name }}</td><td>{{ company.user.username }}</td><td>{{ company.user.email }}</td><td><span class="badge {% if company.user.is_active %}success{% else %}danger{% endif %}">{% if company.user.is_active %}Active{% else %}Inactive{% endif %}</span></td><td><a class="ghost-button" href="{% url 'client-company-detail' company.pk %}">Manage</a></td></tr>{% empty %}<tr><td colspan="5">No client companies registered.</td></tr>{% endfor %}
-      </tbody></table>
+      </tbody></table></div>
     </article>
   </section>
 {% else %}

@@ -203,14 +203,16 @@ p { margin-top: 0; }
 .comparison-fill { width: 42%; min-height: 4px; display: block; border-radius: 6px 6px 2px 2px; cursor: pointer; transition: transform .15s; }
 .comparison-fill:hover { transform: translateY(-2px); }
 .previous-fill { background: linear-gradient(180deg,#a6b0bf,#64748b); }.current-fill { background: linear-gradient(180deg,#38d4aa,#1686c8); }
-.comparison-sector-name { display: none !important; }
+.market-comparison-page .comparison-sector-name { display:block; max-width:9rem; margin:0 auto .15rem; overflow:hidden; color:var(--foreground); font-size:.62rem; font-weight:700; text-overflow:ellipsis; white-space:nowrap; }
 .comparison-legend { display:flex; gap:.4rem; margin-bottom:.5rem; }
 .legend-pill { border:1px solid var(--border); border-radius:999px; padding:.3rem .55rem; background:var(--card-solid); color:var(--foreground); font-size:.65rem; font-weight:700; cursor:pointer; }
 .comparison-focus { min-height:1rem; margin-bottom:.35rem; color:var(--muted-foreground); font-size:.66rem; }
+.market-comparison-page .sector-comparison-filters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.45rem; margin:.45rem 0 .75rem; }
+.market-comparison-page .sector-comparison-filters label { display:grid; flex:1 1 105px; min-width:0; gap:.25rem; color:var(--muted-foreground); font-size:.66rem; }
+.market-comparison-page .sector-comparison-filters select { width:100%; min-width:0; padding:.45rem .5rem; font-size:.68rem; }
 .chart-meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; padding-top:.8rem; border-top:1px solid var(--border); }
 
-.table-card { overflow-x: auto; padding-bottom: .35rem; }
-.table-card > .card-header { position: sticky; left: 0; }
+.table-card { padding-bottom: .35rem; }
 .table-card table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .72rem; }
 .table-card th, .table-card td { height: 45px; padding: .62rem .72rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
 .table-card th { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb,var(--muted) 78%,var(--card-solid)); color: var(--muted-foreground); font-size: .61rem; font-weight: 800; letter-spacing: .075em; text-transform: uppercase; white-space: nowrap; }

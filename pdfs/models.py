@@ -106,6 +106,35 @@ class CompanySettings(models.Model):
         return f"Settings for {self.company}"
 
 
+class MarketDataPriorityChoices(models.TextChoices):
+    PSX_FIRST = "PSX_FIRST", "PSX Scraper First"
+    PDF_FIRST = "PDF_FIRST", "PDF Scraper First"
+
+
+class MarketDataSourcePriority(models.Model):
+    Priority = MarketDataPriorityChoices
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    priority = models.CharField(
+        max_length=16,
+        choices=MarketDataPriorityChoices.choices,
+        default=MarketDataPriorityChoices.PSX_FIRST,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(id=1), name="market_data_priority_singleton"),
+            models.CheckConstraint(
+                condition=models.Q(priority__in=MarketDataPriorityChoices.values),
+                name="market_data_priority_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return self.get_priority_display()
+
+
 class AlertSetting(models.Model):
     PRICE_CHANGE = "price_change"
     WATCHLIST_MOVEMENT = "watchlist_movement"

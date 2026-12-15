@@ -8,4 +8,5 @@ pdfplumber==0.11.10
 psycopg[binary]==3.2.10
 pypdf==6.15.0
 redis==6.4.0
+requests==2.32.5
 whitenoise==6.9.0

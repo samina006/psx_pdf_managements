@@ -12,6 +12,8 @@
             <div class="card-header"><div><h2 class="card-title">Upload market report</h2><p class="card-subtitle">PDF files are processed securely and added to your saved market history.</p></div><span class="badge primary">PDF only</span></div>
             <form method="post" enctype="multipart/form-data">
               {% csrf_token %}
+              <input type="hidden" name="page" value="{{ page_obj.number }}">
+              <input type="hidden" name="page_size" value="{{ pagination_page_size }}">
               <div class="upload-box">
                 <div class="upload-inner">
                   <span class="upload-icon">&#8679;</span>
@@ -26,6 +28,7 @@
 
           <section class="card table-card">
             <div class="card-header"><div><h2 class="card-title">Report library</h2><p class="card-subtitle">Previously uploaded and processed market documents.</p></div><span class="badge neutral">Recent uploads</span></div>
+            <div class="market-table-scroll" role="region" aria-label="PDF report library table" tabindex="0">
             <table>
               <thead>
                 <tr>
@@ -57,6 +60,8 @@
                   <td>
                      <form method="post" action="{% url 'delete-pdf' pdf_document.pk %}" style="display:inline;">
                       {% csrf_token %}
+                      <input type="hidden" name="page" value="{{ page_obj.number }}">
+                      <input type="hidden" name="page_size" value="{{ pagination_page_size }}">
                       <button class="ghost-button" type="submit" style="color:#dc2626;" data-confirm="Delete this PDF and its extracted data? You can upload it again afterwards.">Delete</button>
                     </form>
                 </tr>
@@ -67,23 +72,8 @@
                 {% endfor %}
               </tbody>
             </table>
-            {% if paginator and paginator.num_pages > 1 %}
-            <div class="card-header" style="margin-top:1rem;justify-content:center;">
-              <nav aria-label="Pagination">
-                <ul class="pagination" style="display:flex;gap:0.5rem;list-style:none;padding:0;margin:0;">
-                  {% if page_obj.has_previous %}
-                  <li><a class="outline-button" href="?page={{ page_obj.previous_page_number }}">Previous</a></li>
-                  {% endif %}
-                  {% for num in paginator.page_range %}
-                  <li><a class="outline-button pagination-link{% if num == page_obj.number %} active{% endif %}" href="?page={{ num }}"{% if num == page_obj.number %} aria-current="page" style="background:#2563eb;color:#fff;border-color:#2563eb;"{% endif %}>{{ num }}</a></li>
-                  {% endfor %}
-                  {% if page_obj.has_next %}
-                  <li><a class="outline-button" href="?page={{ page_obj.next_page_number }}">Next</a></li>
-                  {% endif %}
-                </ul>
-              </nav>
             </div>
-            {% endif %}
+            {% include "includes/pagination.html" %}
           </section>
         </main>
       {% endblock %}

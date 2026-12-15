@@ -1,0 +1,67 @@
+.market-analytics-page #overview {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: .65rem;
+}
+
+.market-analytics-page .kpi-card {
+  min-height: 82px;
+  align-items: center;
+  padding: .65rem .75rem;
+  color: var(--foreground);
+  text-decoration: none;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+
+.market-analytics-page .kpi-card::after {
+  width: 48px;
+  height: 48px;
+  right: -24px;
+  bottom: -24px;
+}
+
+.market-analytics-page .kpi-card .stat-label {
+  font-size: .62rem;
+}
+
+.market-analytics-page .kpi-card .stat-value {
+  margin: .16rem 0;
+  font-size: 1.15rem;
+}
+
+.market-analytics-page .kpi-card .stat-helper {
+  margin: 0;
+  font-size: .62rem;
+}
+
+.market-analytics-page .kpi-card .stat-icon {
+  width: 29px;
+  height: 29px;
+  flex-basis: 29px;
+}
+
+.market-analytics-page .kpi-card:hover,
+.market-analytics-page .kpi-card.is-active {
+  border-color: color-mix(in srgb, var(--primary) 62%, var(--border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.market-analytics-page .kpi-card:hover {
+  transform: translateY(-1px);
+}
+
+.market-analytics-page .kpi-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.market-analytics-page .sector-chart-legend {
+  margin: -.25rem 0 .35rem;
+  color: var(--muted-foreground);
+  font-size: .66rem;
+}
+
+@media (max-width: 420px) {
+  .market-analytics-page #overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,4 +1,6 @@
 from django.urls import path
+from .market_data_scraper_views import market_data_scraper
+from .psx_import_views import psx_market_import, psx_scraped_data
 
 from .views import (
     company_analysis,
@@ -19,6 +21,9 @@ from .views import (
 )
 
 urlpatterns = [
+    path("pages/market-data-scraper/", market_data_scraper, name="market-data-scraper"),
+    path("pages/psx-market-import/", psx_market_import, name="psx-market-import"),
+    path("pages/psx-market-import/<int:snapshot_id>/", psx_scraped_data, name="psx-scraped-data"),
     path("", home, name="home"),
     path("pages/company-analysis/", company_analysis, name="company-analysis"),
     path("pages/settings/companies/<int:pk>/", client_company_detail, name="client-company-detail"),

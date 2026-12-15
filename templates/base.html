@@ -6,6 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}PSX Daily Market{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'css/styles.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/pagination.css' %}" />
+  <link rel="stylesheet" href="{% static 'css/market-table-scroll.v1.css' %}" />
   {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -20,7 +22,7 @@
         <span class="nav-kicker">Workspace</span>
         {% with current=request.resolver_match.url_name %}
         {% if 'dashboard' in allowed_modules %}<a class="nav-link{% if current == 'home' %} active{% endif %}" href="{% url 'home' %}"><span class="nav-mark">D</span><span>Dashboard</span></a>{% endif %}
-        {% if 'pdf_management' in allowed_modules %}<a class="nav-link{% if current == 'pdf-management' or current == 'extracted-data' %} active{% endif %}" href="{% url 'pdf-management' %}"><span class="nav-mark">P</span><span>PDF Management</span></a>{% endif %}
+        {% if 'pdf_management' in allowed_modules %}<a class="nav-link{% if current == 'market-data-scraper' %} active{% endif %}" href="{% url 'market-data-scraper' %}"><span class="nav-mark">S</span><span>Market Data Scraper</span></a>{% endif %}
         {% if 'daily_market_explorer' in allowed_modules %}<a class="nav-link{% if current == 'daily-market-explorer' %} active{% endif %}" href="{% url 'daily-market-explorer' %}"><span class="nav-mark">E</span><span>Market Explorer</span></a>{% endif %}
         {% if 'company_analysis' in allowed_modules %}<a class="nav-link{% if current == 'company-analysis' %} active{% endif %}" href="{% url 'company-analysis' %}"><span class="nav-mark">C</span><span>Company Analysis</span></a>{% endif %}
         {% if 'market_comparison' in allowed_modules %}<a class="nav-link{% if current == 'market-comparison' %} active{% endif %}" href="{% url 'market-comparison' %}"><span class="nav-mark">M</span><span>Market Comparison</span></a>{% endif %}
@@ -47,6 +49,7 @@
     </div>
   </div>
   <script src="{% static 'js/main.js' %}"></script>
+  <script src="{% static 'js/pagination.js' %}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

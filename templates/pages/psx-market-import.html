@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% block title %}PSX Scraper Management{% endblock %}
+{% block content %}
+<header class="topbar">
+  <div><h1>PSX Scraper Management</h1><p>Review official PSX market-summary archives before publishing verified market data.</p></div>
+</header>
+<main class="content">
+  <section class="card">
+    <div class="card-header">
+      <div><h2 class="card-title">Scrape Market Data</h2><p class="card-subtitle">PSX Market Summary (.Z) · Source data is downloaded and validated before any import.</p></div>
+      <span class="badge primary">Manual run</span>
+    </div>
+    {% if not can_commit %}<p class="info-block">Preview access is available. Confirm Import requires staff/admin access or the existing MarketSnapshot and MarketRecord import permissions.</p>{% endif %}
+    {% if error %}<p class="badge danger" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" aria-label="Preview PSX market scrape">
+      {% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="history_page_size" value="{{ pagination_page_size }}"><input type="hidden" name="history_page" value="{{ history_page.number }}">
+      <div class="section-row">
+        <label for="{{ form.market_date.id_for_label }}">Market date</label>
+        {{ form.market_date }}
+        <button class="button" type="submit" data-psx-submit data-loading-label="Downloading and validating…">Preview Scrape</button>
+      </div>
+      {{ form.market_date.errors }}{{ form.non_field_errors }}
+    </form>
+    {% if selected_date %}<p class="card-subtitle" aria-live="polite">Selected market date: <strong>{{ selected_date|date:"Y-m-d" }}</strong></p>{% endif %}
+    {% if form.preview_token.errors or form.accept_partial.errors %}<p class="badge danger" role="alert">Confirmation requires a valid preview and explicit acceptance of partial coverage.</p>{{ form.accept_partial.errors }}{{ form.preview_token.errors }}{% endif %}
+  </section>
+
+  {% if preview %}{% include 'includes/psx-import-summary.html' with summary=preview is_preview=True %}{% endif %}
+  {% if confirmation %}
+  <section class="card">
+    <div class="card-header"><div><h2 class="card-title">Confirm verified import</h2><p class="card-subtitle">The archive is downloaded again. A changed checksum or validation profile requires a new preview.</p></div><span class="badge warning">Explicit action required</span></div>
+    <p class="info-block">Only eligible verified values can be published. Held rows remain pending; quarantined and missing records never provide market prices. Partial-market statistics remain incomplete.</p>
+    <form method="post" aria-label="Confirm PSX market import">
+      {% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="history_page_size" value="{{ pagination_page_size }}"><input type="hidden" name="history_page" value="{{ history_page.number }}">
+      <input type="hidden" name="market_date" value="{{ selected_date|date:'Y-m-d' }}">{{ confirmation.preview_token }}
+      <p>{{ confirmation.accept_partial }} {{ confirmation.accept_partial.label_tag }}</p>
+      <button class="button" type="submit" data-psx-submit data-loading-label="Confirming import…">Confirm Import</button>
+    </form>
+  </section>
+  {% endif %}
+  {% if result %}{% include 'includes/psx-import-summary.html' with summary=result is_preview=False %}
+    {% if result.success %}<p><a class="button" href="{% url 'home' %}?date={{ result.market_date }}">View published market date</a></p>{% endif %}
+  {% endif %}
+
+  <section class="card table-card">
+    <div class="card-header"><div><h2 class="card-title">Published scraper history</h2><p class="card-subtitle">Published PSX snapshots only. Submission attempts and failed execution logs are not represented as history rows.</p></div><span class="badge neutral">{{ history_paginator.count }} saved</span></div>
+    <div class="market-table-scroll" role="region" aria-label="Published scraper history table" tabindex="0">
+    <table>
+      <thead><tr><th>Market Date</th><th>Source</th><th>Run / Imported At</th><th>Import Status</th><th>Verified</th><th>Held</th><th>Quarantined</th><th>View</th></tr></thead>
+      <tbody>
+      {% for snapshot in history_page.object_list %}
+        <tr>
+          <td>{{ snapshot.market_date|date:"Y-m-d" }}</td><td>PSX Market Summary (.Z)</td><td>{{ snapshot.imported_at|date:"Y-m-d H:i:s T" }}</td>
+          <td><span class="badge {% if snapshot.publication_status == 'FULLY_VERIFIED' %}success{% elif snapshot.publication_status == 'PARTIALLY_VERIFIED' %}warning{% elif snapshot.publication_status == 'FAILED' %}danger{% else %}neutral{% endif %}">{{ snapshot.get_publication_status_display }}</span></td>
+          <td>{{ snapshot.verified_record_count }}</td><td>{{ snapshot.held_record_count }}</td><td>{{ snapshot.quarantined_record_count }}</td>
+          <td><a class="ghost-button" href="{% url 'psx-scraped-data' snapshot.pk %}">View data</a></td>
+        </tr>
+      {% empty %}<tr><td colspan="8">No published PSX scraper imports yet. Previewing a source does not create history.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% include "includes/pagination.html" with page_param="history_page" page_size_param="history_page_size" %}
+  </section>
+  <p><a class="ghost-button" href="{% url 'pdf-management' %}">PDF Management and historical files</a></p>
+</main>
+{% endblock %}
+{% block scripts %}
+<script>
+  document.querySelectorAll('button[data-psx-submit]').forEach((button) => {
+    button.form.addEventListener('submit', () => {
+      button.textContent = button.dataset.loadingLabel;
+      button.setAttribute('aria-label', button.dataset.loadingLabel);
+    });
+  });
+</script>
+{% endblock %}

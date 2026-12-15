@@ -1,4 +1,46 @@
 from django.conf import settings
+from django.contrib.sessions.middleware import SessionMiddleware
+from django.utils.cache import patch_vary_headers
+from django.http import HttpResponse, HttpResponseBadRequest
+from django.utils.deprecation import MiddlewareMixin
+
+from .psx_import_forms import MAX_FORM_BYTES
+
+
+class PSXImportRequestLimitsMiddleware(MiddlewareMixin):
+    """Reject large/import-file bodies before CSRF attempts to parse POST data."""
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        match = request.resolver_match
+        if request.method != 'POST' or not match or match.url_name != 'psx-market-import':
+            return None
+        try:
+            length = int(request.META.get('CONTENT_LENGTH') or 0)
+        except ValueError:
+            return HttpResponseBadRequest('Invalid request size.')
+        if length < 0 or length > MAX_FORM_BYTES:
+            return HttpResponse('Import form too large.', status=413)
+        if request.content_type != 'application/x-www-form-urlencoded':
+            return HttpResponseBadRequest('Use the import form; file uploads are not accepted here.')
+        return None
+
+
+class PreviewSafeSessionMiddleware(SessionMiddleware):
+    """Keep authenticated PSX management reads read-only, without changing login behavior.
+
+    The application refreshes sessions on every normal request. An unchanged,
+    nonempty session needs no refresh for explicitly read-only management views.
+    Actual authentication/session changes still use Django's normal save path.
+    """
+
+    def process_response(self, request, response):
+        session = getattr(request, 'session', None)
+        if (getattr(request, '_psx_read_only', False) and session is not None
+                and not session.modified and not session.is_empty()):
+            if session.accessed:
+                patch_vary_headers(response, ('Cookie',))
+            return response
+        return super().process_response(request, response)
 
 
 class SecurityHeadersMiddleware:

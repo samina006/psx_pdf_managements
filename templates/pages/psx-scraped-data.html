@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}PSX Scraped Data{% endblock %}
+{% block content %}
+<header class="topbar"><div><h1>PSX Scraped Data</h1><p>Read-only verified values and provenance for {{ snapshot.market_date|date:"Y-m-d" }}.</p></div><a class="outline-button" href="{{ back_url }}">{{ back_label }}</a></header>
+<main class="content">
+  <section class="card">
+    <div class="card-header"><div><h2 class="card-title">Import details</h2><p class="card-subtitle">Market date and import execution time are recorded separately.</p></div><span class="badge {% if snapshot.publication_status == 'FULLY_VERIFIED' %}success{% else %}warning{% endif %}">{{ snapshot.get_publication_status_display }}</span></div>
+    <div class="metric-grid">
+      <div class="metric"><div class="label">Market date</div><div class="value">{{ snapshot.market_date|date:"Y-m-d" }}</div><div class="helper">Selected source date</div></div>
+      <div class="metric"><div class="label">Imported at</div><div class="value">{{ snapshot.imported_at|date:"Y-m-d H:i:s T" }}</div><div class="helper">Persisted execution timestamp</div></div>
+      <div class="metric"><div class="label">Source</div><div class="value">PSX</div><div class="helper">Market Summary (.Z)</div></div>
+      <div class="metric"><div class="label">Verified records</div><div class="value">{{ snapshot.verified_record_count }}</div><div class="helper">Eligible numeric rows</div></div>
+      <div class="metric"><div class="label">Held records</div><div class="value">{{ snapshot.held_record_count }}</div><div class="helper">Pending numeric verification</div></div>
+      <div class="metric"><div class="label">Quarantined</div><div class="value">{{ snapshot.quarantined_record_count }}</div><div class="helper">Excluded source/model rows</div></div>
+    </div>
+    <p class="card-subtitle" style="margin-top:.8rem;overflow-wrap:anywhere;">Source checksum: <code>{{ snapshot.checksum }}</code></p>
+    <p class="card-subtitle" style="overflow-wrap:anywhere;">Source provenance: <a href="{{ snapshot.source_url }}" rel="noopener noreferrer">{{ snapshot.source_url }}</a>{% if snapshot.preparation_id %} · Validation preparation: <code>{{ snapshot.preparation_id }}</code>{% endif %}</p>
+    {% if snapshot.publication_status != 'FULLY_VERIFIED' %}<p class="info-block">Partial coverage: displayed figures are verified observed data only. Held numeric fields are intentionally shown as unavailable.</p>{% endif %}
+  </section>
+  <section class="card table-card">
+    <div class="card-header"><div><h2 class="card-title" id="record-heading">{% if instrument_filter == 'all' %}All imported instruments{% else %}Regular equity stocks{% endif %}</h2><p class="card-subtitle">Only fields recorded in each row’s verified provenance are displayed as numeric values. Classification is read from the original source row.</p></div><span class="badge neutral" id="record-count" aria-live="polite">{{ paginator.count }} records</span></div>
+    <form id="record-search-form" method="get" class="record-toolbar" aria-label="Filter and search scraped records">
+      <input type="hidden" name="page_size" value="{{ pagination_page_size }}">
+      {% if detail_extra_query %}<input type="hidden" name="from" value="market-data-scraper">{% if request.GET.source %}<input type="hidden" name="source" value="{{ request.GET.source }}">{% endif %}{% if request.GET.q_history %}<input type="hidden" name="q_history" value="{{ request.GET.q_history }}">{% endif %}{% if request.GET.date %}<input type="hidden" name="date" value="{{ request.GET.date }}">{% endif %}{% if request.GET.history_page %}<input type="hidden" name="history_page" value="{{ request.GET.history_page }}">{% endif %}{% if request.GET.history_page_size %}<input type="hidden" name="history_page_size" value="{{ request.GET.history_page_size }}">{% endif %}{% endif %}
+      <label for="instrument-filter">Instruments</label>
+      <select class="input" id="instrument-filter" name="instrument_filter">
+        <option value="regular"{% if instrument_filter == 'regular' %} selected{% endif %}>Regular equities</option>
+        <option value="all"{% if instrument_filter == 'all' %} selected{% endif %}>All Instruments</option>
+      </select>
+      <div class="record-search-control">
+        <label class="sr-only" for="record-search">Search scraped stocks</label>
+        <span class="record-search-icon" aria-hidden="true"><svg viewBox="0 0 20 20" width="16" height="16" fill="none"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.6"></circle><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg></span>
+        <input class="input" id="record-search" type="search" name="q" value="{{ search_query }}" maxlength="100" autocomplete="off" placeholder="Symbol, company, sector or code" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="record-suggestions">
+        <ul class="record-suggestions" id="record-suggestions" role="listbox" aria-label="Matching stocks" hidden></ul>
+      </div>
+      <button class="ghost-button" id="clear-record-search" type="button"{% if not search_query %} hidden{% endif %}>Clear search</button>
+    </form>
+    <div id="record-results" aria-live="polite">
+      {% include 'includes/psx-scraped-data-results.html' %}
+    </div>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/psx-scraped-data-search.js' %}"></script>
+{% endblock %}
+{% block extra_head %}
+<style>
+  .record-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; margin:.8rem 0; }
+  .record-toolbar > label { color:var(--muted-foreground); font-size:.75rem; }
+  .record-toolbar select { min-width:150px; }
+  .record-search-control { position:relative; width:340px; max-width:360px; min-width:280px; }
+  .record-search-control input { width:100%; padding-left:2.1rem; }
+  .record-search-icon { position:absolute; z-index:1; top:50%; left:.7rem; display:flex; color:var(--muted-foreground); transform:translateY(-50%); pointer-events:none; }
+  .record-suggestions { position:absolute; z-index:20; top:calc(100% + .25rem); right:0; left:0; max-height:20rem; overflow-y:auto; margin:0; padding:.25rem; border:1px solid var(--border); border-radius:.6rem; background:var(--background); box-shadow:0 .6rem 1.5rem rgba(0,0,0,.35); list-style:none; }
+  .record-suggestion-option { display:flex; width:100%; justify-content:space-between; align-items:flex-start; gap:.75rem; padding:.55rem .65rem; border:0; border-radius:.4rem; background:transparent; color:var(--foreground); text-align:left; cursor:pointer; }
+  .record-suggestion-option:hover,.record-suggestion-option.active { background:var(--muted); }
+  .record-suggestion-identity { display:flex; min-width:0; flex-direction:column; gap:.15rem; }
+  .record-suggestion-identity strong { font-size:.78rem; }
+  .record-suggestion-identity span,.record-suggestion-detail { overflow:hidden; color:var(--muted-foreground); font-size:.7rem; text-overflow:ellipsis; white-space:nowrap; }
+  .record-suggestion-empty { padding:.65rem; color:var(--muted-foreground); font-size:.75rem; }
+  #record-results[aria-busy="true"] { opacity:.65; }
+  @media (max-width: 700px) {
+    .record-toolbar { align-items:stretch; }
+    .record-toolbar > label { width:100%; }
+    .record-toolbar select,.record-search-control { width:100%; max-width:none; min-width:0; }
+  }
+</style>
+{% endblock %}

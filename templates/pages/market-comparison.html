@@ -1,61 +1,89 @@
 {% extends 'base.html' %}
+{% load static %}
 {% block title %}Market Comparison{% endblock %}
 {% block content %}
-        <header class="topbar">
-          <button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button>
-          <div>
-            <h1>Market Comparison</h1>
-            <p>Compare market data between two different dates</p>
-          </div>
-          <div class="topbar-actions"><form method="get"><select name="date" class="outline-button" aria-label="Select comparison date" data-auto-submit>{% for available_date in available_dates %}<option value="{{ available_date|date:'Y-m-d' }}" {% if current_pdf.report_date == available_date %}selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>{% empty %}<option value="">No reports available</option>{% endfor %}</select></form><button class="icon-button" data-theme-toggle>&#9728;</button></div>
-        </header>
-        <main class="content">
-          {% if invalid_date %}<section class="card"><p class="danger-text">The requested report date is invalid. Select a processed report date.</p></section>{% endif %}
-          <section class="grid grid-5">
-            <article class="stat-card"><div><p class="stat-label">Total Stocks</p><p class="stat-value">{{ total_stocks }}</p><p class="stat-helper">{% if previous_pdf %}vs {{ previous_pdf.report_date|date:'d-M-Y' }}{% else %}No previous report{% endif %}</p></div><div class="stat-icon">&#9679;</div></article>
-            <article class="stat-card"><div><p class="stat-label">Price Up</p><p class="stat-value">{{ price_up_count }}</p><p class="stat-helper">{{ price_up_percentage }}% of compared</p></div><div class="stat-icon">&#8593;</div></article>
-            <article class="stat-card"><div><p class="stat-label">Price Down</p><p class="stat-value">{{ price_down_count }}</p><p class="stat-helper">{{ price_down_percentage }}% of compared</p></div><div class="stat-icon">&#8595;</div></article>
-            <article class="stat-card"><div><p class="stat-label">Unchanged</p><p class="stat-value">{{ unchanged_count }}</p><p class="stat-helper">{{ unchanged_percentage }}% of compared</p></div><div class="stat-icon">&#8722;</div></article>
-            <article class="stat-card"><div><p class="stat-label">New Entries</p><p class="stat-value">{{ new_entry_count }}</p><p class="stat-helper">vs previous report</p></div><div class="stat-icon">&#43;</div></article>
-          </section>
-          <section class="grid" style="grid-template-columns:1fr;align-items:start;">
-            <section class="card table-card">
-              <div class="card-header"><h2 class="card-title">Top 10 Stocks by Price Change %</h2></div>
-              <table><thead><tr><th>Symbol</th><th>Company</th><th>Sector</th><th>Price</th><th>Change %</th></tr></thead><tbody>{% for stock in top_price_changes %}<tr><td><strong>{{ stock.symbol }}</strong></td><td><span class="truncate-cell" title="{{ stock.company_name }}">{{ stock.company_name }}</span></td><td><span class="truncate-cell" title="{{ stock.sector|default:'-' }}">{{ stock.sector|default:'-' }}</span></td><td>{{ stock.current_price|floatformat:2 }}</td><td><span class="badge {% if stock.change_percent >= 0 %}success{% else %}danger{% endif %}">{% if stock.change_percent > 0 %}+{% endif %}{{ stock.change_percent|floatformat:2 }}%</span></td></tr>{% empty %}<tr><td colspan="5">No comparable records found.</td></tr>{% endfor %}</tbody></table>
-            </section>
-          </section>
-          <section class="grid grid-3">
-            <article class="card"><div class="card-header"><h2 class="card-title">Biggest Gainers</h2></div><div class="list-stack">{% for stock in biggest_gainers %}<p class="badge success" style="width:fit-content;">{{ stock.symbol }} +{{ stock.change_percent|floatformat:2 }}%</p>{% empty %}<p>No gainers found.</p>{% endfor %}</div></article>
-            <article class="card"><div class="card-header"><h2 class="card-title">New &amp; Removed Comparison</h2></div><div class="grid" style="grid-template-columns:1fr 1fr;gap:1rem;"><div><strong>Newly Added</strong>{% for stock in new_entries %}<p>{{ stock.symbol }}</p>{% empty %}<p>None</p>{% endfor %}</div><div><strong>Removed</strong>{% for stock in removed_entries %}<p>{{ stock.symbol }}</p>{% empty %}<p>None</p>{% endfor %}</div></div></article>
-            <article class="card chart-card">
-              <div class="card-header">
-                <h2 class="card-title">Sector Comparison</h2>
-                {% if previous_pdf %}<p class="card-subtitle">Compared with {{ previous_pdf.report_date|date:'d-M-Y' }}</p>{% endif %}
-              </div>
-              <div class="comparison-legend" aria-label="Sector comparison legend">
-                <button type="button" class="legend-pill previous-legend" data-date-label="Previous PDF: {{ previous_pdf.report_date|date:'d-M-Y' }}">Previous</button>
-                <button type="button" class="legend-pill current-legend" data-date-label="Current PDF: {{ current_pdf.report_date|date:'d-M-Y' }}">Current</button>
-              </div>
-              <div class="comparison-focus" id="comparison-date-focus">Current PDF: {% if current_pdf %}{{ current_pdf.report_date|date:'d-M-Y' }}{% else %}Not selected{% endif %}</div>
-              <div class="comparison-bar-chart" style="overflow-x:auto; overflow-y:hidden; padding-bottom:0.5rem;">
-                {% for sector in sector_rows %}
-                  <div class="comparison-bar">
-                    <div class="comparison-track">
-                      <div class="comparison-fill previous-fill" data-label="Previous PDF" data-date="{{ previous_pdf.report_date|date:'d-M-Y' }}" title="Previous PDF: {{ previous_pdf.report_date|date:'d-M-Y' }} - {{ sector.label }}" style="height: {{ sector.previous_height }}%;"></div>
-                      <div class="comparison-fill current-fill" data-label="Current PDF" data-date="{{ current_pdf.report_date|date:'d-M-Y' }}" title="Current PDF: {{ current_pdf.report_date|date:'d-M-Y' }} - {{ sector.label }}" style="height: {{ sector.height }}%;"></div>
-                    </div>
-                    <div class="bar-labels">
-                      <span class="comparison-sector-name" title="{{ sector.label }}" aria-label="{{ sector.label }}"></span>
-                      <small title="Sector: {{ sector.label }} &bull; Current: {{ sector.current_count }} &bull; Previous: {{ sector.previous_count }}">{{ sector.current_count }} / {{ sector.previous_count }}</small>
-                    </div>
-                  </div>
-                {% empty %}
-                  <p>No sector data available.</p>
-                {% endfor %}
-              </div>
-            </article>
-          </section>
-        </main>
-      {% endblock %}
-
-
+<div class="market-comparison-page">
+  <header class="topbar">
+    <button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button>
+    <div><h1>Market Comparison</h1><p>Compare saved market data across dates and sectors</p></div>
+    <div class="topbar-actions">
+      <form method="get">
+        <input type="hidden" name="chart_current_date" value="{{ chart_current_date_value }}">
+        <input type="hidden" name="chart_compare_date" value="{{ chart_compare_date_value }}">
+        <select name="date" class="outline-button" aria-label="Select comparison date" data-auto-submit>
+          {% if invalid_date and request.GET.date %}<option value="{{ request.GET.date }}" selected>Invalid date</option>{% endif %}
+          {% if selected_date and not selected_date_available %}<option value="{{ selected_date|date:'Y-m-d' }}" selected>{{ selected_date|date:'d-M-Y' }} (No eligible data)</option>{% endif %}
+          {% for available_date in available_dates %}<option value="{{ available_date|date:'Y-m-d' }}"{% if selected_date == available_date %} selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>{% empty %}{% if not selected_date %}<option value="">No market dates available</option>{% endif %}{% endfor %}
+        </select>
+      </form>
+      <button class="icon-button" data-theme-toggle>&#9728;</button>
+    </div>
+  </header>
+  <main class="content">
+    {% if invalid_date %}<section class="card"><p class="danger-text">The requested market date is invalid.</p></section>{% elif selected_date and not selected_date_available %}<section class="card"><p class="danger-text">No eligible market data is available for the selected date.</p></section>{% endif %}
+    {% if comparison_partial %}<section class="card"><p class="card-subtitle">Partial-market statistics: eligible published records only; PSX source coverage may be incomplete.</p></section>{% endif %}
+    <section class="grid grid-5">
+      <article class="stat-card"><div><p class="stat-label">Total Stocks</p><p class="stat-value">{{ total_stocks }}</p><p class="stat-helper">{% if previous_date %}vs {{ previous_date|date:'d-M-Y' }}{% else %}No previous market date{% endif %}</p></div><div class="stat-icon">&#9679;</div></article>
+      <article class="stat-card"><div><p class="stat-label">Price Up</p><p class="stat-value">{{ price_up_count }}</p><p class="stat-helper">{{ price_up_percentage }}% of comparable</p></div><div class="stat-icon">&#8593;</div></article>
+      <article class="stat-card"><div><p class="stat-label">Price Down</p><p class="stat-value">{{ price_down_count }}</p><p class="stat-helper">{{ price_down_percentage }}% of comparable</p></div><div class="stat-icon">&#8595;</div></article>
+      <article class="stat-card"><div><p class="stat-label">Unchanged</p><p class="stat-value">{{ unchanged_count }}</p><p class="stat-helper">{{ unchanged_percentage }}% of comparable</p></div><div class="stat-icon">&#8722;</div></article>
+      <article class="stat-card"><div><p class="stat-label">New Entries</p><p class="stat-value">{{ new_entry_count }}</p><p class="stat-helper">vs previous market date</p></div><div class="stat-icon">&#43;</div></article>
+    </section>
+    <section class="grid" style="grid-template-columns:1fr;align-items:start;">
+      <section class="card table-card">
+        <div class="card-header"><h2 class="card-title">Top 10 Stocks by Date-over-Date Price Change</h2></div>
+        <div class="market-table-scroll" role="region" aria-label="Top price changes table" tabindex="0">
+        <table>
+          <thead><tr><th>Symbol</th><th>Company</th><th>Sector</th><th>Price</th><th>Change %</th><th>Source</th></tr></thead>
+          <tbody>{% for stock in top_price_changes %}<tr><td><strong>{{ stock.symbol }}</strong></td><td><span class="truncate-cell" title="{{ stock.company_name }}">{{ stock.company_name }}</span></td><td><span class="truncate-cell" title="{{ stock.sector|default:'-' }}">{{ stock.sector|default:'-' }}</span></td><td>{{ stock.current_price|floatformat:2 }}</td><td><span class="badge {% if stock.change_percent >= 0 %}success{% else %}danger{% endif %}">{% if stock.change_percent > 0 %}+{% endif %}{{ stock.change_percent|floatformat:2 }}%</span></td><td>{{ stock.source_label }}</td></tr>{% empty %}<tr><td colspan="6">No compatible date-over-date prices found.</td></tr>{% endfor %}</tbody>
+        </table>
+        </div>
+      </section>
+    </section>
+    <section class="grid grid-3">
+      <article class="card"><div class="card-header"><h2 class="card-title">Biggest Gainers</h2></div><div class="list-stack">{% for stock in biggest_gainers %}<p class="badge success" style="width:fit-content;">{{ stock.symbol }} +{{ stock.change_percent|floatformat:2 }}%</p>{% empty %}<p>No comparable gainers found.</p>{% endfor %}</div></article>
+      <article class="card"><div class="card-header"><h2 class="card-title">New &amp; Removed Comparison</h2></div><div class="grid" style="grid-template-columns:1fr 1fr;gap:1rem;"><div><strong>Newly Added</strong>{% for stock in new_entries %}<p>{{ stock.symbol }}</p>{% empty %}<p>None</p>{% endfor %}</div><div><strong>Removed</strong>{% for stock in removed_entries %}<p>{{ stock.symbol }}</p>{% empty %}<p>None</p>{% endfor %}</div></div></article>
+      <article class="card chart-card">
+        <div class="card-header"><h2 class="card-title">Sector Comparison</h2></div>
+        <form method="get" class="sector-comparison-filters" data-comparison-filters>
+          {% if request.GET.date %}<input type="hidden" name="date" value="{{ request.GET.date }}">{% elif selected_date %}<input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">{% endif %}
+          <label>Current Date
+            <select class="input" name="chart_current_date" aria-label="Current Date" data-comparison-submit>
+              {% if chart_current_date_value and not chart_current_date_available %}<option value="{{ chart_current_date_value }}" selected>{{ chart_current_date_value }} (Unavailable)</option>{% endif %}
+              {% if not chart_current_date_value and not chart_current_date_available %}<option value="" selected>No date selected</option>{% endif %}
+              {% for available_date in available_dates %}<option value="{{ available_date|date:'Y-m-d' }}"{% if chart_current_date_available and chart_current_date == available_date %} selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>Compare With
+            <select class="input" name="chart_compare_date" aria-label="Compare With" data-comparison-submit>
+              {% if chart_compare_date_value and not chart_compare_date_available %}<option value="{{ chart_compare_date_value }}" selected>{{ chart_compare_date_value }} (Unavailable)</option>{% endif %}
+              {% if not chart_compare_date_value and not chart_compare_date_available %}<option value="" selected>No previous eligible date</option>{% endif %}
+              {% for available_date in available_dates %}<option value="{{ available_date|date:'Y-m-d' }}"{% if chart_compare_date_available and chart_compare_date == available_date %} selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>{% endfor %}
+            </select>
+          </label>
+        </form>
+        <div class="comparison-legend" aria-label="Sector comparison legend">
+          <button type="button" class="legend-pill previous-legend" data-date-label="Compare With Date: {% if chart_compare_date_available %}{{ chart_compare_date|date:'d-M-Y' }}{% else %}Unavailable{% endif %}">Compare With: {% if chart_compare_date_available %}{{ chart_compare_date|date:'d-M-Y' }}{% else %}Unavailable{% endif %}</button>
+          <button type="button" class="legend-pill current-legend" data-date-label="Current Date: {% if chart_current_date_available %}{{ chart_current_date|date:'d-M-Y' }}{% else %}Unavailable{% endif %}">Current: {% if chart_current_date_available %}{{ chart_current_date|date:'d-M-Y' }}{% else %}Unavailable{% endif %}</button>
+        </div>
+        <p class="comparison-focus">Metric: saved eligible stock records per sector (count); both dates use the same scale.</p>
+        <div class="comparison-bar-chart">
+          {% if not chart_current_date_available or not chart_compare_date_available %}
+            <p>No chart data shown because a selected comparison date is unavailable.</p>
+          {% else %}
+            {% for sector in date_chart_rows %}
+              <div class="comparison-bar"><div class="comparison-track">
+                <div class="comparison-fill previous-fill" data-label="Compare With: {{ sector.label }}" data-date="{{ chart_compare_date|date:'d-M-Y' }}" title="Compare With {{ chart_compare_date|date:'d-M-Y' }} — {{ sector.label }}: {{ sector.compare_count }} saved eligible stock records" style="height: {{ sector.compare_height }}%;{% if sector.compare_count == 0 %}min-height:0;{% endif %}"></div>
+                <div class="comparison-fill current-fill" data-label="Current: {{ sector.label }}" data-date="{{ chart_current_date|date:'d-M-Y' }}" title="Current {{ chart_current_date|date:'d-M-Y' }} — {{ sector.label }}: {{ sector.current_count }} saved eligible stock records" style="height: {{ sector.height }}%;{% if sector.current_count == 0 %}min-height:0;{% endif %}"></div>
+              </div><div class="bar-labels"><span class="comparison-sector-name" title="{{ sector.label }}" aria-label="{{ sector.label }}">{{ sector.label }}</span><small title="{{ sector.label }} saved eligible stock records — Current: {{ sector.current_count }}, Compare With: {{ sector.compare_count }}">{% if sector.current_count is not None %}{{ sector.current_count }}{% else %}-{% endif %} / {% if sector.compare_count is not None %}{{ sector.compare_count }}{% else %}-{% endif %} records</small></div></div>
+            {% empty %}<p>No sector records available for the selected dates.</p>{% endfor %}
+          {% endif %}
+        </div>
+      </article>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/market-comparison.js' %}"></script>
+{% endblock %}

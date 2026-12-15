@@ -1,0 +1,22 @@
+<section class="card">
+  <h2 class="card-title">{% if is_preview %}Import preview — no market database writes{% else %}Import result{% endif %}</h2>
+  <p>Market date: <strong>{{ summary.market_date }}</strong> · Source: PSX · Status: <strong>{{ summary.status }}</strong></p>
+  {% if not summary.success %}<p role="alert">Import blocked. No eligible market data was published by this request.</p>{% elif not summary.fully_verified %}<p role="status">Partial coverage — this dataset is not fully verified. Statistics describe eligible observed data only.</p>{% else %}<p role="status">Fully verified under the reviewed publication policy.</p>{% endif %}
+  <div class="market-table-scroll" role="region" aria-label="Import verification summary table" tabindex="0"><table>
+    <thead><tr><th>Source rows</th><th>Parsed</th><th>Verified numeric</th><th>Eligible</th><th>Held</th><th>Quarantined</th><th>{% if summary.preview.date_reference_verified %}Missing vs reference{% else %}Missing (not assessed){% endif %}</th></tr></thead>
+    <tbody><tr><td>{{ summary.source_rows }}</td><td>{{ summary.parsed }}</td><td>{{ summary.verified }}</td><td>{{ summary.eligible }}</td><td>{{ summary.held }}</td><td>{{ summary.quarantined }}</td><td>{% if summary.preview.date_reference_verified %}{{ summary.missing }}{% else %}&mdash;{% endif %}</td></tr></tbody>
+  </table></div>
+  {% if not is_preview %}<p>Records imported: {{ summary.records_created }} · Records updated: {{ summary.records_updated }} · Action: {{ summary.action }} · Import reference: {{ summary.attempt_id|default:'none' }}</p>{% endif %}
+  <p style="overflow-wrap:anywhere">Source SHA-256: <code>{{ summary.checksum|default:'unavailable' }}</code></p>
+  <p style="overflow-wrap:anywhere">Validation preparation: <code>{{ summary.preparation_id|default:'unavailable' }}</code></p>
+  {% if summary.reason_codes %}<p>Reason codes: {{ summary.reason_codes|join:', ' }}</p>{% endif %}
+  {% for warning in summary.limitations %}<p role="status">{{ warning }}</p>{% endfor %}
+  {% if summary.preview %}
+    {% if not summary.preview.date_reference_verified %}<p role="status">No date-specific completeness reference is available; the missing-symbol count was not assessed.</p>{% endif %}
+    <p>Available verified fields: {{ summary.preview.available_fields|join:', ' }}</p>
+    {% for units in summary.preview.units %}<p>Confirmed units — price: {{ units.price }}; volume: {{ units.volume }}.</p>{% endfor %}
+    {% if summary.preview.missing_symbols %}<p>Absent symbols (not created): {{ summary.preview.missing_symbols|join:', ' }}</p>{% endif %}
+    {% for reason, count in summary.preview.hold_reasons.items %}<p>Held {{ count }}: {{ reason }}</p>{% endfor %}
+    {% for quarantine in summary.preview.quarantines %}<p>Quarantine {{ quarantine.symbol }} (line {{ quarantine.line }}): {{ quarantine.reason }}</p>{% endfor %}
+  {% endif %}
+</section>

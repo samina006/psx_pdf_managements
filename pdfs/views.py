@@ -6,17 +6,19 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
 from django.conf import settings as django_settings
 from django.contrib import messages
 from django.contrib.auth.password_validation import validate_password
 from django.core.files.base import ContentFile
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 from django_ratelimit.decorators import ratelimit
 from django.utils import timezone
@@ -24,6 +26,20 @@ from django.utils import timezone
 from scraper.forms import PDFDocumentForm
 from scraper.models import ComparisonResult, ExtractedCompanyRecord, GeneratedReport, PDFDocument
 from scraper.utils import get_file_hash, get_table_data, process_pdf_document
+from .pdf_upload_service import upload_pdf_document
+from .market_data_navigation import combined_history_return_url, combined_history_query
+from .price_history_service import build_price_history, price_history_suggestions
+from .market_analytics_service import build_market_analytics
+from .market_comparison_service import build_market_comparison
+from .company_analysis_service import build_company_analysis
+from .dashboard_service import build_dashboard
+from .market_explorer_service import build_market_explorer
+from .search_screener_service import build_search_screener
+from .pagination import DEFAULT_PAGE_SIZE, normalize_page_size, paginate
+
+PDF_DETAIL_SEARCH_LENGTH = 100
+PDF_DETAIL_SUGGESTION_LIMIT = 8
+PRICE_HISTORY_SEARCH_LENGTH = 100
 
 from .authz import admin_required, get_client_company, has_module_permission, module_permission_required
 from .forms import (
@@ -77,245 +93,60 @@ def _as_company_row(record, status=""):
     return row
 
 
-def _unique_records(pdf_document):
-    records_by_symbol = {}
-    if pdf_document:
-        for record in pdf_document.extracted_companies.order_by("-volume", "pk"):
-            if record.symbol:
-                records_by_symbol.setdefault(record.symbol, record)
-    return list(records_by_symbol.values())
-
-
-def _percentage(count, total):
-    return round((count / total) * 100) if total else 0
-
-
 @module_permission_required("dashboard")
 def home(request):
-    requested_raw = request.GET.get("date")
-    requested_date = _parse_report_date(requested_raw)
-    invalid_date = bool(requested_raw and requested_date is None)
-    selected_pdf = None if invalid_date else _get_latest_pdf_for_date(requested_date)
-    if not requested_raw:
-        selected_pdf = _get_latest_pdf_for_date()
-
-    records = _unique_records(selected_pdf)
-    comparison_rows = _build_comparison_results(selected_pdf) if selected_pdf else []
-    status_counts = {
-        status: sum(1 for row in comparison_rows if row["status"] == status)
-        for status in ("NEW", "REMOVED", "EXISTING")
-    }
-    gainers = sorted(
-        (record for record in records if (record.change_percent or 0) > 0),
-        key=lambda record: record.change_percent,
-        reverse=True,
-    )[:3]
-    losers = sorted(
-        (record for record in records if (record.change_percent or 0) < 0),
-        key=lambda record: record.change_percent,
-    )[:3]
-    volume_leaders = sorted(records, key=lambda record: record.volume or 0, reverse=True)[:3]
-    advancers = len([record for record in records if (record.change_percent or 0) > 0])
-    decliners = len([record for record in records if (record.change_percent or 0) < 0])
-    unchanged = len(records) - advancers - decliners
-
-    sectors = {}
-    for record in records:
-        if record.sector and record.change_percent is not None:
-            sectors.setdefault(record.sector, []).append(record.change_percent)
-    sector_performance = [
-        {"name": sector, "average": sum(values) / len(values)}
-        for sector, values in sectors.items()
-    ]
-    sector_performance.sort(key=lambda item: abs(item["average"]), reverse=True)
-    max_sector_change = max((abs(item["average"]) for item in sector_performance), default=Decimal("1"))
-    for item in sector_performance:
-        item["height"] = max(10, round((abs(item["average"]) / max_sector_change) * 100))
-
-    breadth = [
-        {"label": "Advancers", "count": advancers, "height": _percentage(advancers, len(records))},
-        {"label": "Decliners", "count": decliners, "height": _percentage(decliners, len(records))},
-        {"label": "Unchanged", "count": unchanged, "height": _percentage(unchanged, len(records))},
-    ]
-    leader = max(sector_performance, key=lambda item: item["average"], default=None)
-    insights = []
-    if records:
-        breadth_label = "positive" if advancers > decliners else "negative" if decliners > advancers else "balanced"
-        insights.append(
-            f"Market breadth is {breadth_label}: {_percentage(advancers, len(records))}% advancers and "
-            f"{_percentage(decliners, len(records))}% decliners."
-        )
-        if leader:
-            insights.append(f"{leader['name']} leads sector performance at {leader['average']:+.2f}% average change.")
-        if volume_leaders:
-            insights.append(f"{volume_leaders[0].symbol} has the highest volume at {volume_leaders[0].volume or 0:,} shares.")
-
+    context = build_dashboard(request)
     company = get_client_company(request.user)
     alerts = company.alert_history.select_related("company")[:5] if company else AlertHistory.objects.select_related("company")[:5]
-    return render(request, "index.html", {
-        "selected_pdf": selected_pdf,
-        "invalid_date": invalid_date,
-        "available_dates": list(PDFDocument.objects.filter(is_processed=True, report_date__isnull=False).values_list("report_date", flat=True).order_by("-report_date").distinct()),
-        "total_stocks": len(records),
-        "new_count": status_counts["NEW"],
-        "removed_count": status_counts["REMOVED"],
-        "existing_count": status_counts["EXISTING"],
-        "total_volume": sum((record.volume or 0) for record in records),
-        "gainers": gainers,
-        "losers": losers,
-        "volume_leaders": volume_leaders,
-        "breadth": breadth,
-        "sector_performance": sector_performance[:6],
-        "insights": insights,
-        "alerts": alerts,
-    })
+    context["alerts"] = alerts
+    return render(request, "index.html", context)
 
 
 @module_permission_required("company_analysis")
 def company_analysis(request):
-    """Show a company's latest saved record and its saved PDF history.
-
-    The PDF processing flow already stores every extracted company row in
-    ``ExtractedCompanyRecord``.  Company Analysis reads those stored rows, so
-    no duplicate company data needs to be saved for this screen.
-    """
-    search_query = (request.GET.get("q") or "").strip()
-    requested_date = request.GET.get("date") or request.GET.get("report_date") or request.GET.get("selected_date")
-    selected_date = _parse_report_date(requested_date)
-    invalid_date = bool(requested_date and selected_date is None)
-
-    available_dates = list(
-        PDFDocument.objects.filter(is_processed=True, report_date__isnull=False)
-        .values_list("report_date", flat=True)
-        .order_by("-report_date")
-        .distinct()
-    )
-
-    if invalid_date:
-        selected_pdf = None
-    elif selected_date is not None:
-        selected_pdf = _get_latest_pdf_for_date(selected_date)
-    else:
-        selected_pdf = _get_latest_pdf_for_date()
-        selected_date = selected_pdf.report_date if selected_pdf is not None else None
-
-    all_records = ExtractedCompanyRecord.objects.select_related("pdf_document").filter(
-        pdf_document__is_processed=True
-    )
-    records = all_records.none() if selected_pdf is None else all_records.filter(pdf_document=selected_pdf)
-    symbol_options = list(
-        records.exclude(symbol="")
-        .values_list("symbol", flat=True)
-        .distinct()
-        .order_by("symbol")
-    )
-
-    selected_record = None
-    if search_query:
-        selected_record = records.filter(symbol__iexact=search_query).order_by(
-            "-pdf_document__report_date", "-pdf_document__uploaded_at"
-        ).first()
-        if selected_record is None:
-            selected_record = records.filter(symbol__icontains=search_query).order_by(
-                "-pdf_document__report_date", "-pdf_document__uploaded_at"
-            ).first()
-        if selected_record is None:
-            selected_record = records.filter(company_name__icontains=search_query).order_by(
-                "-pdf_document__report_date", "-pdf_document__uploaded_at"
-            ).first()
-    else:
-        selected_record = records.order_by(
-            "-pdf_document__report_date", "-pdf_document__uploaded_at", "-volume"
-        ).first()
-
-    history = []
-    all_history = []
-    previous_record = None
-    chart_points = []
-    history_page_obj = None
-    history_paginator = None
-    if selected_record is not None:
-        raw_history = list(
-            all_records.filter(symbol__iexact=selected_record.symbol).order_by(
-                "-pdf_document__report_date", "-pdf_document__uploaded_at", "-pk"
-            )
-        )
-        seen_dates = set()
-        all_history = []
-        for record in raw_history:
-            report_date = record.pdf_document.report_date
-            if report_date in seen_dates:
-                continue
-            seen_dates.add(report_date)
-            all_history.append(record)
-        previous_record = next(
-            (
-                record for record in all_history
-                if record.pdf_document.report_date < selected_record.pdf_document.report_date
-            ),
-            None,
-        )
-
-        history_paginator = Paginator(all_history, 5)
-        page_number = request.GET.get("page", 1)
-        history_page_obj = history_paginator.get_page(page_number)
-        history = list(history_page_obj.object_list)
-
-        chart_records = list(reversed(all_history[:6]))
-        prices = [record.price for record in chart_records if record.price is not None]
-        highest_price = max(prices) if prices else None
-        for record in chart_records:
-            height = 10
-            if highest_price and record.price is not None:
-                height = max(10, int((record.price / highest_price) * 100))
-            chart_points.append({
-                "label": record.pdf_document.report_date.strftime("%d-%b"),
-                "height": height,
-                "price": record.price,
-            })
-
-    if request.GET.get("download") == "csv" and selected_record is not None:
+    """Analyze the selected company from eligible saved PDF and PSX market data."""
+    context = build_company_analysis(request)
+    if context.get("live_search"):
+        return JsonResponse({"suggestions": context["suggestions"]})
+    if context.get("download") and context["company"] is not None:
         if not has_module_permission(request.user, "company_analysis", "export"):
             raise PermissionDenied("You do not have permission to export company analysis data.")
         response = HttpResponse(content_type="text/csv")
+        selected_record = context["company"]
         safe_symbol = "".join(char for char in selected_record.symbol if char.isalnum() or char in ("_", "-"))
         response["Content-Disposition"] = f'attachment; filename="{safe_symbol or "company"}-analysis.csv"'
         writer = csv.writer(response)
-        writer.writerow(["Symbol", "Company", "Report Date", "Price", "Change Value", "Change Percent", "Volume"])
-        for record in all_history:
+        writer.writerow([
+            "Symbol", "Company", "Report Date", "Price", "Open", "High", "Low",
+            "Close", "Change Value", "Change Percent", "Volume", "Source",
+            "Price Type", "Classification Code",
+        ])
+        for record in context["history"]:
             writer.writerow([
                 record.symbol,
                 record.company_name,
-                record.pdf_document.report_date,
+                record.market_date,
                 record.price,
+                record.open_price,
+                record.high_price,
+                record.low_price,
+                record.close_price,
                 record.change_value,
                 record.change_percent,
                 record.volume,
+                record.source_label,
+                record.price_kind,
+                record.classification_code,
             ])
         return response
-
-    context = {
-        "search_query": search_query,
-        "company": selected_record,
-        "previous_record": previous_record,
-        "history": history,
-        "history_count": len(all_history),
-        "history_page_obj": history_page_obj,
-        "history_paginator": history_paginator,
-        "chart_points": chart_points,
-        "result_not_found": bool(search_query and selected_record is None),
-        "invalid_date": invalid_date,
-        "selected_date": selected_date,
-        "available_dates": available_dates,
-        "symbol_options": symbol_options,
-        "is_watchlisted": bool(
-            selected_record
-            and get_client_company(request.user)
-            and WatchlistEntry.objects.filter(
-                company=get_client_company(request.user), symbol=selected_record.symbol
-            ).exists()
-        ),
-    }
+    client_company = get_client_company(request.user)
+    context["is_watchlisted"] = bool(
+        context["company"]
+        and client_company
+        and WatchlistEntry.objects.filter(
+            company=client_company, symbol=context["company"].symbol
+        ).exists()
+    )
     return render(request, "pages/company-analysis.html", context)
 
 
@@ -449,708 +280,73 @@ def _build_comparison_results(current_pdf):
 
 @module_permission_required("daily_market_explorer")
 def daily_market_explorer(request):
-    latest_pdf = _get_latest_pdf_for_date()
-
-    requested_date = request.GET.get("date") or request.GET.get("report_date") or request.GET.get("selected_date")
-    selected_date = _parse_report_date(requested_date)
-    invalid_date = bool(requested_date and selected_date is None)
-    if invalid_date:
-        selected_pdf = None
-    elif requested_date:
-        selected_pdf = _get_latest_pdf_for_date(selected_date)
-    else:
-        selected_pdf = latest_pdf
-
-    if selected_pdf is not None:
-        selected_date = selected_pdf.report_date
-    else:
-        selected_date = None
-
-    available_dates = list(
-        PDFDocument.objects.filter(is_processed=True, report_date__isnull=False)
-        .values_list("report_date", flat=True)
-        .order_by("-report_date")
-        .distinct()
-    )
-
-    selected_status = (request.GET.get("status") or request.GET.get("filter") or "all").lower()
-    if selected_status not in {"all", "top50", "new", "removed", "existing", "history"}:
-        selected_status = "all"
-    page_number = request.GET.get("page", 1)
-    history_rows = []
-
-    if selected_status == "history":
-        history_documents = (
-            PDFDocument.objects.filter(is_processed=True, report_date__isnull=False)
-            .annotate(company_count=Count("extracted_companies"), total_volume=Sum("extracted_companies__volume"))
-            .order_by("-report_date", "-uploaded_at")
-        )
-        seen_history_dates = set()
-        for document in history_documents:
-            if document.report_date in seen_history_dates:
-                continue
-            seen_history_dates.add(document.report_date)
-            history_rows.append(document)
-        history_paginator = Paginator(history_rows, 10)
-        history_page = history_paginator.get_page(page_number)
-        history_rows = list(history_page.object_list)
-        paginator = history_paginator
-        page_obj = history_page
-        is_paginated = paginator.num_pages > 1
-
-    if selected_status == "history":
-        companies = []
-        comparison_results = []
-        total_companies = 0
-        top50_count = 0
-        new_count = 0
-        removed_count = 0
-        existing_count = 0
-        filter_querystring = "&status=history"
-    elif selected_pdf is None:
-        companies = []
-        comparison_results = []
-        total_companies = 0
-        top50_count = 0
-        new_count = 0
-        removed_count = 0
-        existing_count = 0
-        page_obj = None
-        paginator = None
-        is_paginated = False
-        filter_querystring = ""
-    else:
-        comparison_results = _build_comparison_results(selected_pdf)
-        comparison_lookup = {row["symbol"]: row for row in comparison_results}
-
-        current_records = list(
-            selected_pdf.extracted_companies.only(
-                "id",
-                "pdf_document_id",
-                "company_name",
-                "symbol",
-                "sector",
-                "price",
-                "change_value",
-                "change_percent",
-                "volume",
-            ).order_by("-volume", "company_name")
-        )
-        current_lookup = {record.symbol: record for record in current_records}
-
-        previous_pdf = _get_previous_pdf(selected_pdf)
-        previous_records = []
-        previous_lookup = {}
-        if previous_pdf is not None:
-            previous_records = list(
-                previous_pdf.extracted_companies.only(
-                    "id",
-                    "pdf_document_id",
-                    "company_name",
-                    "symbol",
-                    "sector",
-                    "price",
-                    "change_value",
-                    "change_percent",
-                    "volume",
-                ).order_by("-volume", "company_name")
-            )
-            previous_lookup = {record.symbol: record for record in previous_records}
-
-        if selected_status == "top50":
-            filtered_records = current_records[:50]
-        elif selected_status == "new":
-            filtered_records = [
-                {
-                    "company_name": current_lookup[symbol].company_name,
-                    "sector": current_lookup[symbol].sector,
-                    "symbol": symbol,
-                    "price": current_lookup[symbol].price,
-                    "change_value": current_lookup[symbol].change_value,
-                    "change_percent": current_lookup[symbol].change_percent,
-                    "volume": current_lookup[symbol].volume,
-                    "status": "NEW",
-                }
-                for symbol in sorted(current_lookup.keys())
-                if comparison_lookup.get(symbol, {}).get("status") == "NEW"
-            ]
-        elif selected_status == "removed":
-            filtered_records = [
-                {
-                    "company_name": previous_lookup[symbol].company_name,
-                    "sector": previous_lookup[symbol].sector,
-                    "symbol": symbol,
-                    "price": previous_lookup[symbol].price,
-                    "change_value": previous_lookup[symbol].change_value,
-                    "change_percent": previous_lookup[symbol].change_percent,
-                    "volume": previous_lookup[symbol].volume,
-                    "status": "REMOVED",
-                }
-                for symbol in sorted(previous_lookup.keys())
-                if comparison_lookup.get(symbol, {}).get("status") == "REMOVED"
-            ]
-        elif selected_status == "existing":
-            filtered_records = [
-                {
-                    "company_name": current_lookup[symbol].company_name,
-                    "sector": current_lookup[symbol].sector,
-                    "symbol": symbol,
-                    "price": current_lookup[symbol].price,
-                    "change_value": current_lookup[symbol].change_value,
-                    "change_percent": current_lookup[symbol].change_percent,
-                    "volume": current_lookup[symbol].volume,
-                    "status": "EXISTING",
-                }
-                for symbol in sorted(current_lookup.keys())
-                if comparison_lookup.get(symbol, {}).get("status") == "EXISTING"
-            ]
-        else:
-            filtered_records = [
-                {
-                    "company_name": record.company_name,
-                    "sector": record.sector,
-                    "symbol": record.symbol,
-                    "price": record.price,
-                    "change_value": record.change_value,
-                    "change_percent": record.change_percent,
-                    "volume": record.volume,
-                    "status": comparison_lookup.get(record.symbol, {}).get("status", ""),
-                }
-                for record in current_records
-            ]
-
-        paginator = Paginator(filtered_records, 10)
-        page_obj = paginator.get_page(page_number)
-        companies = CompanyCollection([
-            _as_company_row(record, status=getattr(record, "status", ""))
-            for record in page_obj.object_list
-        ])
-
-        total_companies = len(current_records)
-        top50_count = min(total_companies, 50)
-        new_count = sum(1 for row in comparison_results if row["status"] == "NEW")
-        removed_count = sum(1 for row in comparison_results if row["status"] == "REMOVED")
-        existing_count = sum(1 for row in comparison_results if row["status"] == "EXISTING")
-        is_paginated = paginator.num_pages > 1
-
-        query_params = []
-        if selected_date is not None:
-            query_params.append(f"date={selected_date.strftime('%Y-%m-%d')}")
-        if selected_status and selected_status != "all":
-            query_params.append(f"status={selected_status}")
-        filter_querystring = "&" + "&".join(query_params) if query_params else ""
-
-    context = {
-        "latest_pdf": latest_pdf,
-        "selected_pdf": selected_pdf,
-        "selected_date": selected_date,
-        "available_dates": available_dates,
-        "selected_status": selected_status,
-        "invalid_date": invalid_date,
-        "history_rows": history_rows,
-        "companies": companies,
-        "page_obj": page_obj,
-        "is_paginated": is_paginated,
-        "paginator": paginator,
-        "filter_querystring": filter_querystring,
-        "comparison_results": comparison_results,
-        "total_companies": total_companies,
-        "top50_count": top50_count,
-        "new_count": new_count,
-        "removed_count": removed_count,
-        "existing_count": existing_count,
-    }
+    context = build_market_explorer(request)
+    if context.get("live_search"):
+        return JsonResponse({"suggestions": context["suggestions"]})
     return render(request, "pages/daily-market-explorer.html", context)
 
 
 @module_permission_required("market_analytics")
 def market_analysis(request):
-    """Apply every visible analytics filter together to real saved market rows."""
-    raw_date = (request.GET.get("date") or "").strip()
-    raw_date_from = (request.GET.get("date_from") or "").strip()
-    raw_date_to = (request.GET.get("date_to") or "").strip()
-    requested_date = _parse_report_date(raw_date)
-    date_from = _parse_report_date(raw_date_from)
-    date_to = _parse_report_date(raw_date_to)
-    range_requested = bool(raw_date_from or raw_date_to)
-    invalid_date = bool(
-        (raw_date and requested_date is None)
-        or (raw_date_from and date_from is None)
-        or (raw_date_to and date_to is None)
-        or (date_from and date_to and date_from > date_to)
-    )
-    range_documents = PDFDocument.objects.none()
-    if invalid_date:
-        selected_pdf = None
-    elif range_requested:
-        range_documents = PDFDocument.objects.filter(is_processed=True, report_date__isnull=False)
-        if date_from:
-            range_documents = range_documents.filter(report_date__gte=date_from)
-        if date_to:
-            range_documents = range_documents.filter(report_date__lte=date_to)
-        selected_pdf = range_documents.order_by("-report_date", "-uploaded_at").first()
-    else:
-        selected_pdf = _get_latest_pdf_for_date(requested_date)
-    if not raw_date and not range_requested:
-        selected_pdf = _get_latest_pdf_for_date()
-
-    filters = {
-        "q": (request.GET.get("q") or "").strip(),
-        "symbol": (request.GET.get("symbol") or "").strip(),
-        "sector": (request.GET.get("sector") or "").strip(),
-        "status": (request.GET.get("status") or "").strip().upper(),
-        "trend": (request.GET.get("trend") or "").strip().lower(),
-        "min_price": (request.GET.get("min_price") or "").strip(),
-        "max_price": (request.GET.get("max_price") or "").strip(),
-        "min_change": (request.GET.get("min_change") or "").strip(),
-        "max_change": (request.GET.get("max_change") or "").strip(),
-        "min_volume": (request.GET.get("min_volume") or "").strip(),
-        "max_volume": (request.GET.get("max_volume") or "").strip(),
-        "date_from": raw_date_from,
-        "date_to": raw_date_to,
-    }
-    queryset = ExtractedCompanyRecord.objects.none()
-    filter_errors = []
-    if date_from and date_to and date_from > date_to:
-        filter_errors.append("Start date must be on or before end date.")
-    elif raw_date_from and date_from is None:
-        filter_errors.append("Start date is invalid.")
-    elif raw_date_to and date_to is None:
-        filter_errors.append("End date is invalid.")
-    if selected_pdf is None:
-        for input_name in ("min_price", "max_price", "min_change", "max_change", "min_volume", "max_volume"):
-            if not filters[input_name]:
-                continue
-            try:
-                value = Decimal(filters[input_name])
-                if "volume" in input_name and value < 0:
-                    raise ValueError
-            except (ValueError, ArithmeticError):
-                filter_errors.append(f"{input_name.replace('_', ' ').title()} must be a valid non-negative number.")
-        if filters["trend"] and filters["trend"] not in {"up", "down", "neutral"}:
-            filter_errors.append("Trend must be Up, Down, or Neutral.")
-    if selected_pdf:
-        queryset = (
-            ExtractedCompanyRecord.objects.filter(pdf_document__in=range_documents)
-            if range_requested
-            else selected_pdf.extracted_companies.all()
-        )
-        if filters["q"]:
-            queryset = queryset.filter(Q(symbol__icontains=filters["q"]) | Q(company_name__icontains=filters["q"]))
-        if filters["symbol"]:
-            symbols = sorted({value.strip().upper() for value in filters["symbol"].split(",") if value.strip()})
-            queryset = queryset.filter(symbol__in=symbols)
-        if filters["sector"]:
-            sectors = sorted({value.strip() for value in filters["sector"].split(",") if value.strip()})
-            sector_query = Q()
-            for sector in sectors:
-                sector_query |= Q(sector__iexact=sector)
-            queryset = queryset.filter(sector_query)
-
-        numeric_filters = (
-            ("min_price", "price__gte"), ("max_price", "price__lte"),
-            ("min_change", "change_percent__gte"), ("max_change", "change_percent__lte"),
-            ("min_volume", "volume__gte"), ("max_volume", "volume__lte"),
-        )
-        for input_name, lookup in numeric_filters:
-            if not filters[input_name]:
-                continue
-            try:
-                value = Decimal(filters[input_name])
-                if "volume" in input_name and value < 0:
-                    raise ValueError
-                queryset = queryset.filter(**{lookup: value})
-            except (ValueError, ArithmeticError):
-                filter_errors.append(f"{input_name.replace('_', ' ').title()} must be a valid non-negative number.")
-
-        if filters["trend"] == "up":
-            queryset = queryset.filter(change_percent__gt=0)
-        elif filters["trend"] == "down":
-            queryset = queryset.filter(change_percent__lt=0)
-        elif filters["trend"] == "neutral":
-            queryset = queryset.filter(change_percent=0)
-        elif filters["trend"]:
-            filter_errors.append("Trend must be Up, Down, or Neutral.")
-
-    comparison_rows = _build_comparison_results(selected_pdf) if selected_pdf else []
-    status_lookup = {row["symbol"]: row["status"] for row in comparison_rows}
-    records = []
-    seen_symbols = set()
-    record_ordering = (
-        "symbol", "-pdf_document__report_date", "-pdf_document__uploaded_at", "-volume"
-    ) if range_requested else ("-volume", "symbol")
-    for record in queryset.select_related("pdf_document").order_by(*record_ordering):
-        if not record.symbol or record.symbol in seen_symbols:
-            continue
-        seen_symbols.add(record.symbol)
-        record.market_status = status_lookup.get(record.symbol, "")
-        if filters["status"] and record.market_status != filters["status"]:
-            continue
-        records.append(record)
-
-    if selected_pdf and filters["status"] == "REMOVED":
-        removed_symbols = {row["symbol"] for row in comparison_rows if row["status"] == "REMOVED"}
-        previous_pdf = _get_previous_pdf(selected_pdf)
-        removed_records = []
-        seen_removed_symbols = set()
-        symbol_filter = {value.strip().upper() for value in filters["symbol"].split(",") if value.strip()}
-        sector_filter = {value.strip().lower() for value in filters["sector"].split(",") if value.strip()}
-
-        def matches_removed(record):
-            if record.symbol not in removed_symbols:
-                return False
-            if filters["q"] and filters["q"].lower() not in f"{record.symbol} {record.company_name}".lower():
-                return False
-            if symbol_filter and record.symbol.upper() not in symbol_filter:
-                return False
-            if sector_filter and (record.sector or "").lower() not in sector_filter:
-                return False
-            numeric_checks = (
-                ("min_price", record.price, lambda actual, expected: actual >= expected),
-                ("max_price", record.price, lambda actual, expected: actual <= expected),
-                ("min_change", record.change_percent, lambda actual, expected: actual >= expected),
-                ("max_change", record.change_percent, lambda actual, expected: actual <= expected),
-                ("min_volume", record.volume, lambda actual, expected: actual >= expected),
-                ("max_volume", record.volume, lambda actual, expected: actual <= expected),
-            )
-            for input_name, actual, comparison in numeric_checks:
-                if filters[input_name]:
-                    try:
-                        if actual is None or not comparison(Decimal(actual), Decimal(filters[input_name])):
-                            return False
-                    except (ValueError, ArithmeticError):
-                        return False
-            if filters["trend"] == "up" and not ((record.change_percent or 0) > 0):
-                return False
-            if filters["trend"] == "down" and not ((record.change_percent or 0) < 0):
-                return False
-            if filters["trend"] == "neutral" and record.change_percent != 0:
-                return False
-            return True
-
-        if previous_pdf:
-            for record in previous_pdf.extracted_companies.order_by("-volume", "symbol"):
-                if matches_removed(record) and record.symbol not in seen_removed_symbols:
-                    record.market_status = "REMOVED"
-                    removed_records.append(record)
-                    seen_removed_symbols.add(record.symbol)
-        records = removed_records
-
-    if filters["status"] and filters["status"] not in {"NEW", "REMOVED", "EXISTING"}:
-        filter_errors.append("Status must be New, Removed, or Existing.")
-        records = []
-
-    total_stocks = len(records)
-    price_up = [record for record in records if record.change_percent is not None and record.change_percent > 0]
-    price_down = [record for record in records if record.change_percent is not None and record.change_percent < 0]
-    unchanged = [record for record in records if record.change_percent == 0]
-    top_momentum = sorted(records, key=lambda record: record.volume or 0, reverse=True)[:10]
-    biggest_gainer = max(price_up, key=lambda record: record.change_percent, default=None)
-    biggest_loser = min(price_down, key=lambda record: record.change_percent, default=None)
-
-    sector_groups = {}
-    for record in records:
-        if record.sector and record.change_percent is not None:
-            sector_groups.setdefault(record.sector, []).append(record)
-    sector_data = []
-    max_change = max(
-        (abs(sum((record.change_percent for record in sector_records), Decimal("0")) / len(sector_records)) for sector_records in sector_groups.values()),
-        default=Decimal("1"),
-    ) or Decimal("1")
-    for sector, sector_records in sector_groups.items():
-        average = sum((record.change_percent for record in sector_records), Decimal("0")) / len(sector_records)
-        sector_data.append({
-            "name": sector,
-            "change_percent": average,
-            "avg_change": average,
-            "count": len(sector_records),
-            "intensity": max(12, min(100, round((abs(average) / max_change) * 100))),
-            "direction": "positive" if average > 0 else "negative" if average < 0 else "neutral",
-            "height": max(12, min(100, round((abs(average) / max_change) * 100))),
-            "color": "16,185,129" if average > 0 else "239,68,68" if average < 0 else "148,163,184",
-            "opacity": str(max(Decimal("0.12"), min(Decimal("0.72"), abs(average) / max_change * Decimal("0.72")))),
-        })
-    sector_data.sort(key=lambda item: item["count"], reverse=True)
-
-    paginator = Paginator(records, 20)
-    page_obj = paginator.get_page(request.GET.get("page", 1))
-    query_params = request.GET.copy()
-    query_params.pop("page", None)
-    active_filters = [{"label": key.replace("_", " ").title(), "value": value} for key, value in filters.items() if value]
-    if raw_date:
-        active_filters.insert(0, {"label": "Date", "value": raw_date})
-
-    return render(request, "pages/market-analytics.html", {
-        "selected_pdf": selected_pdf,
-        "previous_pdf": _get_previous_pdf(selected_pdf) if selected_pdf else None,
-        "available_dates": list(PDFDocument.objects.filter(is_processed=True, report_date__isnull=False).values_list("report_date", flat=True).order_by("-report_date").distinct()),
-        "available_sectors": list(ExtractedCompanyRecord.objects.exclude(sector="").values_list("sector", flat=True).distinct().order_by("sector")),
-        "filters": filters,
-        "filter_errors": filter_errors,
-        "invalid_date": invalid_date,
-        "active_filters": active_filters,
-        "analytics_records": page_obj.object_list,
-        "page_obj": page_obj,
-        "paginator": paginator,
-        "filter_querystring": query_params.urlencode(),
-        "total_stocks": total_stocks,
-        "price_up_count": len(price_up),
-        "price_down_count": len(price_down),
-        "unchanged_count": len(unchanged),
-        "new_entry_count": sum(1 for record in records if record.market_status == "NEW"),
-        "price_up_percentage": _percentage(len(price_up), total_stocks),
-        "price_down_percentage": _percentage(len(price_down), total_stocks),
-        "unchanged_percentage": _percentage(len(unchanged), total_stocks),
-        "breadth_bars": [
-            {"label": "Advancers", "height": _percentage(len(price_up), total_stocks)},
-            {"label": "Decliners", "height": _percentage(len(price_down), total_stocks)},
-            {"label": "Unchanged", "height": _percentage(len(unchanged), total_stocks)},
-        ],
-        "sector_data": sector_data,
-        "sector_counts": sector_data,
-        "sector_company_data": [
-            {
-                "name": item["name"],
-                "count": item["count"],
-                "top_companies": [
-                    f"{record.company_name} ({record.change_percent:+.2f}%)"
-                    for record in sorted(
-                        sector_groups[item["name"]],
-                        key=lambda record: record.change_percent,
-                        reverse=True,
-                    )[:3]
-                ],
-            }
-            for item in sector_data[:6]
-        ],
-        "top_momentum": top_momentum,
-        "biggest_gainer": biggest_gainer,
-        "biggest_loser": biggest_loser,
-    })
+    """Combine PDF and verified PSX data for the Market Analytics view only."""
+    return render(request, "pages/market-analytics.html", build_market_analytics(request))
 
 
 @module_permission_required("market_comparison")
 def market_comparison(request):
-    raw_date = request.GET.get("date")
-    requested_date = _parse_report_date(raw_date)
-    invalid_date = bool(raw_date and requested_date is None)
-    current_pdf = _get_latest_pdf_for_date(requested_date) if requested_date else None
-    if current_pdf is None and not raw_date:
-        current_pdf = _get_latest_pdf_for_date()
-
-    previous_pdf = _get_previous_pdf(current_pdf) if current_pdf else None
-    comparison_rows = _build_comparison_results(current_pdf) if current_pdf else []
-    total_stocks = current_pdf.extracted_companies.count() if current_pdf else 0
-
-    current_sector_lookup = {}
-    previous_sector_lookup = {}
-    if current_pdf:
-        current_sector_lookup = {
-            record.symbol: (record.sector or "").strip()
-            for record in current_pdf.extracted_companies.all()
-            if getattr(record, "symbol", None)
-        }
-    if previous_pdf:
-        previous_sector_lookup = {
-            record.symbol: (record.sector or "").strip()
-            for record in previous_pdf.extracted_companies.all()
-            if getattr(record, "symbol", None)
-        }
-
-    price_changes, new_entries, removed_entries = [], [], []
-    for row in comparison_rows:
-        symbol = row.get("symbol")
-        if row["status"] == "NEW":
-            row["sector"] = current_sector_lookup.get(symbol, "")
-            new_entries.append(row)
-            continue
-        if row["status"] == "REMOVED":
-            row["sector"] = previous_sector_lookup.get(symbol, "")
-            removed_entries.append(row)
-            continue
-
-        row["sector"] = current_sector_lookup.get(symbol, previous_sector_lookup.get(symbol, ""))
-        previous_price, current_price = row["previous_price"], row["current_price"]
-        if previous_price is None or current_price is None or previous_price == 0:
-            continue
-        price_changes.append({
-            **row,
-            "change_percent": ((current_price - previous_price) / previous_price) * Decimal("100"),
-        })
-
-    price_up = [row for row in price_changes if row["change_percent"] > 0]
-    price_down = [row for row in price_changes if row["change_percent"] < 0]
-    unchanged = [row for row in price_changes if row["change_percent"] == 0]
-    comparable_total = len(price_changes)
-
-    def percentage(count):
-        return round((count / comparable_total) * 100) if comparable_total else 0
-
-    sector_rows = []
-    current_sector_counts = {}
-    previous_sector_counts = {}
-
-    if current_pdf:
-        for record in current_pdf.extracted_companies.all():
-            sector_name = (record.sector or "").strip()
-            if not sector_name:
-                continue
-            current_sector_counts[sector_name] = current_sector_counts.get(sector_name, 0) + 1
-
-    if previous_pdf:
-        for record in previous_pdf.extracted_companies.all():
-            sector_name = (record.sector or "").strip()
-            if not sector_name:
-                continue
-            previous_sector_counts[sector_name] = previous_sector_counts.get(sector_name, 0) + 1
-
-    all_sectors = sorted(set(current_sector_counts) | set(previous_sector_counts))
-    max_sector_count = max(
-        max(current_sector_counts.values(), default=0),
-        max(previous_sector_counts.values(), default=0),
-        1,
-    )
-
-    sector_rows = []
-    for sector in all_sectors:
-        current_count = current_sector_counts.get(sector, 0)
-        previous_count = previous_sector_counts.get(sector, 0)
-        sector_rows.append({
-            "label": sector,
-            "current_count": current_count,
-            "previous_count": previous_count,
-            "height": max(10, round((current_count / max_sector_count) * 100)),
-            "previous_height": max(10, round((previous_count / max_sector_count) * 100)),
-            "delta": current_count - previous_count,
-        })
-
-    sector_rows = sorted(sector_rows, key=lambda item: (item["current_count"] + item["previous_count"]), reverse=True)[:6]
-
-    context = {
-        "current_pdf": current_pdf,
-        "invalid_date": invalid_date,
-        "previous_pdf": previous_pdf,
-        "available_dates": list(
-            PDFDocument.objects.filter(is_processed=True, report_date__isnull=False)
-            .values_list("report_date", flat=True)
-            .order_by("-report_date")
-            .distinct()
-        ),
-        "total_stocks": total_stocks,
-        "price_up_count": len(price_up),
-        "price_down_count": len(price_down),
-        "unchanged_count": len(unchanged),
-        "new_entries": new_entries[:3],
-        "removed_entries": removed_entries[:3],
-        "new_entry_count": len(new_entries),
-        "top_price_changes": sorted(price_changes, key=lambda row: row["change_percent"], reverse=True)[:10],
-        "biggest_gainers": sorted(price_up, key=lambda row: row["change_percent"], reverse=True)[:3],
-        "movement_bars": [
-            {"label": "Advancers", "height": percentage(len(price_up))},
-            {"label": "Decliners", "height": percentage(len(price_down))},
-            {"label": "Unchanged", "height": percentage(len(unchanged))},
-        ],
-        "sector_rows": sector_rows,
-        "price_up_percentage": percentage(len(price_up)),
-        "price_down_percentage": percentage(len(price_down)),
-        "unchanged_percentage": percentage(len(unchanged)),
-    }
-    return render(request, "pages/market-comparison.html", context)
+    return render(request, "pages/market-comparison.html", build_market_comparison(request))
 
 
 @module_permission_required("market_comparison")
 def price_history(request):
-    """Compare symbols across five report dates ending at the selected date."""
-    available_dates = list(
-        PDFDocument.objects.filter(is_processed=True, report_date__isnull=False)
-        .values_list("report_date", flat=True)
-        .order_by("-report_date")
-        .distinct()
+    """Compare PDF values and verified PSX closes across the available trading dates."""
+    raw_date = request.GET.get("date") or ""
+    requested_date = _parse_report_date(raw_date)
+    history = build_price_history(
+        requested_date,
+        default_to_latest=not bool(raw_date),
     )
-    selected_date = _parse_report_date(request.GET.get("date"))
-    if selected_date is None and available_dates:
-        selected_date = available_dates[0]
-    report_dates = [report_date for report_date in available_dates if report_date <= selected_date][:5] if selected_date else []
-    selected_pdfs = [_get_latest_pdf_for_date(report_date) for report_date in report_dates]
-    selected_pdfs = [pdf for pdf in selected_pdfs if pdf is not None]
-    latest_pdf = selected_pdfs[0] if selected_pdfs else None
-
-    price_lookups = []
-    for pdf in selected_pdfs:
-        price_lookups.append({
-            record.symbol: {
-                "price": record.price,
-                "change_percent": record.change_percent,
-                "volume": record.volume,
-                "sector": record.sector,
-            }
-            for record in pdf.extracted_companies.all()
-            if record.symbol
+    raw_search = request.GET.get("q") or ""
+    search_query = "".join(character for character in raw_search if character.isprintable())
+    search_query = search_query.strip()[:PRICE_HISTORY_SEARCH_LENGTH]
+    if request.GET.get("live") == "1":
+        return JsonResponse({
+            "suggestions": price_history_suggestions(history["rows"], search_query),
         })
 
-    rows = []
-    if latest_pdf:
-        latest_records = latest_pdf.extracted_companies.order_by("symbol")
-        for record in latest_records:
-            if not record.symbol:
-                continue
-            metrics = []
-            for lookup in price_lookups:
-                metric = lookup.get(record.symbol)
-                change_percent = metric["change_percent"] if metric else None
-                metrics.append({
-                    "price": metric["price"] if metric else None,
-                    "change_percent": change_percent,
-                    "volume": metric["volume"] if metric else None,
-                    "sector": metric["sector"] if metric else "",
-                    "trend": "up" if change_percent is not None and change_percent > 0 else "down" if change_percent is not None and change_percent < 0 else "flat" if change_percent is not None else "",
-                })
-            rows.append({
-                "symbol": record.symbol,
-                "metrics": metrics,
-            })
+    raw_selected_symbol = request.GET.get("selected_symbol") or ""
+    selected_symbol = "".join(
+        character for character in raw_selected_symbol if character.isprintable()
+    ).strip().upper()[:PRICE_HISTORY_SEARCH_LENGTH]
+    if selected_symbol:
+        filtered_rows = [
+            row for row in history["rows"]
+            if row["symbol"].casefold() == selected_symbol.casefold()
+        ]
+    elif search_query:
+        normalized_query = search_query.casefold()
+        filtered_rows = [
+            row for row in history["rows"]
+            if normalized_query in row["symbol"].casefold()
+            or any(
+                normalized_query in name.casefold()
+                for name in row.get("company_names", (row["company_name"],))
+            )
+        ]
+    else:
+        filtered_rows = history["rows"]
 
-    momentum_scores = []
-    sector_changes = {}
-    max_momentum = Decimal("0")
-    for row in rows:
-        changes = [metric["change_percent"] for metric in row["metrics"] if metric["change_percent"] is not None]
-        if not changes:
-            continue
-        score = sum(changes, Decimal("0")) / len(changes)
-        max_momentum = max(max_momentum, abs(score))
-        momentum_scores.append({"symbol": row["symbol"], "score": score})
-        for metric in row["metrics"]:
-            if metric["sector"] and metric["change_percent"] is not None:
-                sector_changes.setdefault(metric["sector"], []).append(metric["change_percent"])
-    momentum_scores.sort(key=lambda item: item["score"], reverse=True)
-    for item in momentum_scores:
-        item["height"] = max(12, min(100, round((abs(item["score"]) / max_momentum) * 100))) if max_momentum else 12
-        item["direction"] = "up" if item["score"] > 0 else "down" if item["score"] < 0 else "flat"
-    sector_performance = [
-        {"name": sector, "score": sum(changes, Decimal("0")) / len(changes), "count": len(changes)}
-        for sector, changes in sector_changes.items()
-    ]
-    sector_performance.sort(key=lambda item: abs(item["score"]), reverse=True)
-    max_sector_score = max((abs(item["score"]) for item in sector_performance), default=Decimal("0"))
-    for item in sector_performance:
-        item["height"] = max(12, min(100, round((abs(item["score"]) / max_sector_score) * 100))) if max_sector_score else 12
-        item["direction"] = "up" if item["score"] > 0 else "down" if item["score"] < 0 else "flat"
-
-    paginator = Paginator(rows, 10)
-    page_obj = paginator.get_page(request.GET.get("page", 1))
-    return render(request, "pages/price-history.html", {
-        "latest_pdf": latest_pdf,
-        "available_dates": available_dates,
-        "selected_date": selected_date,
-        "report_dates": [pdf.report_date for pdf in selected_pdfs],
-        "total_symbols": len(rows),
-        "total_report_days": len(selected_pdfs),
-        "rows": page_obj.object_list,
-        "page_obj": page_obj,
-        "paginator": paginator,
-        "momentum_scores": momentum_scores,
-    })
+    history["rows"] = filtered_rows
+    history["total_symbols"] = len(filtered_rows)
+    pagination = paginate(request, filtered_rows)
+    context = {
+        **history,
+        "search_query": search_query,
+        "selected_symbol": selected_symbol,
+        "invalid_date": bool(raw_date and requested_date is None),
+        **pagination,
+    }
+    return render(request, "pages/price-history.html", context)
 
 
 @ratelimit(key="user", rate="5/h", method="POST", block=True)
@@ -1170,78 +366,92 @@ def pdf_management(request):
                 messages.error(request, "Please select a PDF file before uploading.")
             else:
                 logger.info("PDF upload started for file: %s", uploaded_file.name)
-                file_hash = get_file_hash(uploaded_file)
-                existing_pdf = PDFDocument.objects.filter(file_hash=file_hash).first()
-                if existing_pdf:
-                    logger.info("Duplicate PDF upload rejected for user_id=%s", request.user.pk)
+                result = upload_pdf_document(form, uploaded_file, processor=process_pdf_document)
+                if result.status == "duplicate":
                     messages.info(request, "This PDF has already been uploaded.")
-                    return redirect("pdf-management")
-
-                pdf_document = form.save(commit=False)
-                pdf_document.name = os.path.splitext(uploaded_file.name)[0]
-                pdf_document.file_hash = file_hash
-                try:
-                    with transaction.atomic():
-                        pdf_document.save()
-                except IntegrityError:
-                    pdf_document.file.delete(save=False)
-                    logger.info("Concurrent duplicate PDF upload rejected for user_id=%s", request.user.pk)
-                    messages.info(request, "This PDF has already been uploaded.")
-                    return redirect("pdf-management")
-                logger.info("PDF uploaded successfully and saved to database: %s", pdf_document.name)
-
-                try:
-                    logger.info("Calling scraping function for: %s", pdf_document.name)
-                    records = process_pdf_document(pdf_document)
-                    logger.info("Scraping completed. Parsed %s records.", len(records))
+                    return _pdf_management_pagination_redirect(request)
+                if result.status == "success":
                     messages.success(request, "PDF uploaded and processed successfully.")
-                except Exception as exc:
-                    logger.exception("PDF processing failed for %s", pdf_document.name)
-                    pdf_document.processing_error = (
-                        str(exc)
-                        if django_settings.DEBUG
-                        else "Processing failed. Review server logs for details."
-                    )
-                    pdf_document.is_processed = False
-                    pdf_document.save(update_fields=["processing_error", "is_processed"])
+                else:
                     messages.error(request, "PDF upload completed, but processing failed. The error was logged for an administrator.")
 
-                return redirect("pdf-management")
+                return _pdf_management_pagination_redirect(request)
 
     pdf_documents = PDFDocument.objects.order_by("-uploaded_at")
-    paginator = Paginator(pdf_documents, 5)
-    page_number = request.GET.get("page", 1)
-    page_obj = paginator.get_page(page_number)
+    pagination = paginate(request, pdf_documents)
     return render(
         request,
         "pages/pdf-management.html",
         {
             "form": form,
-            "pdf_documents": page_obj.object_list,
-            "page_obj": page_obj,
-            "paginator": paginator,
+            "pdf_documents": pagination["page_obj"].object_list,
+            **pagination,
         },
     )
+
+
+def _pdf_management_pagination_redirect(request):
+    params = {}
+    try:
+        page_number = int(request.POST.get("page", 1))
+    except (TypeError, ValueError):
+        page_number = 1
+    if page_number > 1:
+        params["page"] = page_number
+    page_size = normalize_page_size(request.POST.get("page_size", DEFAULT_PAGE_SIZE))
+    if page_size != DEFAULT_PAGE_SIZE:
+        params["page_size"] = page_size
+    if not params:
+        return redirect("pdf-management")
+    return redirect(f"{reverse('pdf-management')}?{urlencode(params)}")
 
 
 @module_permission_required("pdf_management")
 def pdf_details(request, pk):
     pdf_document = get_object_or_404(PDFDocument, pk=pk)
-    rows = list(pdf_document.extracted_companies.all())
-    paginator = Paginator(rows, 10)
-    page_number = request.GET.get("page", 1)
-    page_obj = paginator.get_page(page_number)
+    raw_search = request.GET.get("q") or ""
+    search = "".join(character for character in raw_search if character.isprintable()).strip()
+    search = search[:PDF_DETAIL_SEARCH_LENGTH]
+    rows = pdf_document.extracted_companies.all()
+    if search:
+        rows = rows.filter(
+            Q(company_name__icontains=search)
+            | Q(symbol__icontains=search)
+            | Q(sector__icontains=search)
+        )
+    live_search = request.GET.get("live") == "1"
+    pagination = paginate(request, rows, page_number="1" if live_search else None)
+    page_obj = pagination["page_obj"]
     table_rows = get_table_data(page_obj.object_list)
-    return render(
-        request,
-        "pages/extracted-data.html",
-        {
-            "pdf_document": pdf_document,
-            "table_rows": table_rows,
-            "page_obj": page_obj,
-            "paginator": paginator,
-        },
-    )
+    combined_return_url = combined_history_return_url(request)
+    detail_extra_query = combined_history_query(request)
+    context = {
+        "pdf_document": pdf_document,
+        "table_rows": table_rows,
+        "page_obj": page_obj,
+        "search_query": search,
+        "back_url": combined_return_url or reverse("pdf-management"),
+        "back_label": "Back to Market Data Scraper" if combined_return_url else "Back to uploads",
+        "detail_extra_query": detail_extra_query,
+        **pagination,
+    }
+    if live_search:
+        suggestions = list(
+            rows.values("symbol", "company_name", "sector")[:PDF_DETAIL_SUGGESTION_LIMIT]
+        ) if search else []
+        results_html = render_to_string(
+            "includes/extracted-data-results.html",
+            context,
+            request=request,
+        )
+        return JsonResponse({
+            "count": pagination["paginator"].count,
+            "page": page_obj.number,
+            "num_pages": pagination["paginator"].num_pages,
+            "html": results_html,
+            "suggestions": suggestions,
+        })
+    return render(request, "pages/extracted-data.html", context)
 
 
 @require_POST
@@ -1255,7 +465,7 @@ def delete_pdf(request, pk):
     pdf_document.delete()
 
     messages.success(request, f"{pdf_name} was deleted. You can upload it again.")
-    return redirect("pdf-management")
+    return _pdf_management_pagination_redirect(request)
 
 
 REPORT_PERIODS = {
@@ -1411,73 +621,11 @@ def download_report(request, pk):
 
 @module_permission_required("search_screener")
 def search_screener(request):
-    """Run the existing screener UI against the latest saved market report."""
-    raw_date = request.GET.get("date")
-    selected_date = _parse_report_date(raw_date)
-    invalid_date = bool(raw_date and selected_date is None)
-    latest_pdf = None if invalid_date else _get_latest_pdf_for_date(selected_date)
-    if selected_date is None and latest_pdf:
-        selected_date = latest_pdf.report_date
-    filters = {
-        "q": (request.GET.get("q") or "").strip(),
-        "sector": (request.GET.get("sector") or "").strip(),
-        "min_price": (request.GET.get("min_price") or "").strip(),
-        "max_price": (request.GET.get("max_price") or "").strip(),
-        "min_change": (request.GET.get("min_change") or "").strip(),
-        "max_change": (request.GET.get("max_change") or "").strip(),
-        "min_volume": (request.GET.get("min_volume") or "").strip(),
-    }
-
-    records = ExtractedCompanyRecord.objects.none()
-    invalid_numeric_filter = False
-    if latest_pdf:
-        records = latest_pdf.extracted_companies.all()
-        if filters["q"]:
-            records = records.filter(
-                Q(symbol__icontains=filters["q"]) | Q(company_name__icontains=filters["q"])
-            )
-        if filters["sector"]:
-            records = records.filter(sector__icontains=filters["sector"])
-
-        numeric_filters = (
-            ("min_price", "price__gte"), ("max_price", "price__lte"),
-            ("min_change", "change_percent__gte"), ("max_change", "change_percent__lte"),
-            ("min_volume", "volume__gte"),
-        )
-        for field, lookup in numeric_filters:
-            if not filters[field]:
-                continue
-            try:
-                value = Decimal(filters[field])
-                if field == "min_volume" and value < 0:
-                    raise ValueError
-                records = records.filter(**{lookup: value})
-            except (ValueError, ArithmeticError):
-                messages.warning(request, f"{field.replace('_', ' ').title()} must be a valid number.")
-                invalid_numeric_filter = True
-
-        records = records.none() if invalid_numeric_filter else records.order_by("symbol", "company_name")
-
-    paginator = Paginator(records, 10)
-    page_obj = paginator.get_page(request.GET.get("page", 1))
-    query_params = request.GET.copy()
-    query_params.pop("page", None)
-
-    return render(
-        request,
-        "pages/search-screener.html",
-        {
-            "records": page_obj.object_list,
-            "result_count": paginator.count,
-            "filters": filters,
-            "latest_pdf": latest_pdf,
-            "selected_date": selected_date,
-            "invalid_date": invalid_date,
-            "page_obj": page_obj,
-            "paginator": paginator,
-            "filter_querystring": query_params.urlencode(),
-        },
-    )
+    """Run the existing screener against eligible combined market data."""
+    context = build_search_screener(request)
+    if context.get("live_search"):
+        return JsonResponse({"suggestions": context["suggestions"]})
+    return render(request, "pages/search-screener.html", context)
 
 
 def _validated_alert_updates(alerts, post_data):

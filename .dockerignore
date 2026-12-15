@@ -3,8 +3,16 @@
 __pycache__
 *.py[cod]
 *.sqlite3
+*.sqlite
 .env*
 media
 staticfiles
 tmp
+temp
+*.log
+logs
+backups
+docs/psx-session*.md
+scripts/psx_session01_live.Z
+scraper/fixtures
 *.pdf

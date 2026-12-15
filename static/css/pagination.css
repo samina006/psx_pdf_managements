@@ -1,0 +1,127 @@
+.pagination-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: .65rem 1rem;
+  width: 100%;
+  margin-top: 1rem;
+}
+
+.pagination-summary {
+  min-width: 0;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: .74rem;
+  white-space: nowrap;
+}
+
+.pagination-summary strong {
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.pagination-pages {
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  flex-wrap: wrap;
+  gap: .25rem;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pagination-pages > li {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pagination-page {
+  display: inline-flex;
+  min-width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0 .45rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background: var(--card-solid);
+  color: var(--foreground);
+  font: inherit;
+  font-size: .72rem;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pagination-page:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.pagination-page.is-current {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 800;
+}
+
+.pagination-page:disabled,
+.pagination-page.is-disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.pagination-ellipsis {
+  min-width: 1.35rem;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.pagination-size-form {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: .4rem;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: .72rem;
+  white-space: nowrap;
+}
+
+.pagination-size-form select {
+  min-height: 2rem;
+  padding: .25rem .45rem;
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  background-color: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.pagination-page:focus-visible,
+.pagination-size-form select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 820px) {
+  .pagination-controls {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .pagination-summary,
+  .pagination-pages,
+  .pagination-size-form {
+    justify-self: center;
+  }
+
+  .pagination-pages {
+    justify-content: center;
+  }
+}

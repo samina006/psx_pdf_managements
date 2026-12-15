@@ -106,6 +106,26 @@ class PDFParsingTests(AuthenticatedTestCase):
 
 
 class PDFManagementDeleteTests(AuthenticatedTestCase):
+    def test_report_library_uses_shared_page_sizes_and_resets_to_page_one(self):
+        for index in range(25):
+            PDFDocument.objects.create(
+                name=f"pagination-report-{index}",
+                file=f"pdfs/pagination-report-{index}.pdf",
+                is_processed=True,
+            )
+
+        default = self.client.get(reverse("pdf-management"), {"page": 2})
+        twenty = self.client.get(reverse("pdf-management"), {"page_size": 20})
+        fifty = self.client.get(reverse("pdf-management"), {"page_size": 50})
+
+        self.assertEqual(len(default.context["pdf_documents"]), 10)
+        self.assertEqual(default.context["page_obj"].number, 2)
+        self.assertEqual(len(twenty.context["pdf_documents"]), 20)
+        self.assertEqual(twenty.context["paginator"].num_pages, 2)
+        self.assertContains(twenty, 'name="page" value="1"')
+        self.assertEqual(len(fifty.context["pdf_documents"]), 25)
+        self.assertEqual(fifty.context["paginator"].num_pages, 1)
+
     def test_deleting_a_pdf_removes_its_record_and_allows_reupload(self):
         pdf = PDFDocument.objects.create(
             name="delete-me",
@@ -149,6 +169,34 @@ class SearchScreenerViewTests(AuthenticatedTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["result_count"], 1)
         self.assertEqual(response.context["records"][0].symbol, "ALPHA")
+
+    def test_screener_pagination_supports_all_page_sizes_and_filter_state(self):
+        for index in range(25):
+            ExtractedCompanyRecord.objects.create(
+                pdf_document=self.pdf,
+                company_name=f"Company {index}",
+                symbol=f"PAGE{index:02}",
+                sector="CEMENT",
+                price=10,
+                volume=100,
+            )
+
+        default = self.client.get(reverse("search-screener"), {"sector": "CEMENT"})
+        twenty = self.client.get(
+            reverse("search-screener"),
+            {"sector": "CEMENT", "page_size": 20},
+        )
+        fifty = self.client.get(
+            reverse("search-screener"),
+            {"sector": "CEMENT", "page_size": 50},
+        )
+
+        self.assertEqual(default.context["pagination_page_size"], 10)
+        self.assertEqual(len(default.context["records"]), 10)
+        self.assertEqual(len(twenty.context["records"]), 20)
+        self.assertContains(twenty, 'name="page" value="1"')
+        self.assertContains(twenty, 'name="sector" value="CEMENT"')
+        self.assertEqual(len(fifty.context["records"]), 26)
 
 
 class DailyMarketExplorerViewTests(AuthenticatedTestCase):
@@ -229,6 +277,28 @@ class DailyMarketExplorerViewTests(AuthenticatedTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(list(response.context["companies"].values_list("symbol", flat=True)), ["C"])
 
+    def test_company_list_pagination_supports_all_page_sizes_and_preserves_filters(self):
+        for index in range(25):
+            self._create_company(
+                self.pdf_19_later,
+                f"PAGE{index:02}",
+                f"Company {index}",
+                3000 - index,
+            )
+
+        url = reverse("daily-market-explorer")
+        query = {"date": "2026-07-19", "status": "all"}
+        default = self.client.get(url, query)
+        twenty = self.client.get(url, {**query, "page_size": 20})
+        fifty = self.client.get(url, {**query, "page_size": 50})
+
+        self.assertEqual(default.context["pagination_page_size"], 10)
+        self.assertEqual(len(default.context["companies"]), 10)
+        self.assertEqual(len(twenty.context["companies"]), 20)
+        self.assertContains(twenty, 'name="page" value="1"')
+        self.assertContains(twenty, "date=2026-07-19")
+        self.assertEqual(len(fifty.context["companies"]), 27)
+
     def test_unprocessed_pdf_never_replaces_latest_market_data(self):
         failed = self._create_pdf("failed-later", date(2026, 7, 20), time(11, 0))
         failed.is_processed = False
@@ -282,7 +352,7 @@ class MarketComparisonViewTests(AuthenticatedTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["top_price_changes"])
-        self.assertEqual(response.context["top_price_changes"][0]["sector"], "COMMERCIAL BANKS")
+        self.assertEqual(response.context["top_price_changes"][0]["sector"], "Commercial Banks")
 
 
 class CompanyAnalysisViewTests(AuthenticatedTestCase):

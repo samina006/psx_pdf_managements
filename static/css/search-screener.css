@@ -1,0 +1,45 @@
+.search-screener-search-wrap {
+  position: relative;
+  display: block;
+}
+
+.search-screener-suggestions {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + .25rem);
+  right: 0;
+  left: 0;
+  max-height: 20rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: .25rem;
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: var(--background);
+  box-shadow: 0 .6rem 1.5rem rgba(0, 0, 0, .35);
+  list-style: none;
+}
+
+.search-screener-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  padding: .55rem .65rem;
+  border-radius: .4rem;
+  cursor: pointer;
+}
+
+.search-screener-suggestion:hover,
+.search-screener-suggestion.active {
+  background: var(--muted);
+}
+
+.search-screener-suggestion span,
+.search-screener-suggestion-empty {
+  color: var(--muted-foreground);
+  font-size: .75rem;
+}
+
+.search-screener-suggestion-empty {
+  padding: .65rem;
+}

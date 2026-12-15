@@ -1,0 +1,85 @@
+.price-history-search-form {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  margin: 0 0 .8rem;
+}
+
+.price-history-search-control {
+  position: relative;
+  width: min(100%, 360px);
+}
+
+.price-history-search-control .input {
+  width: 100%;
+}
+
+.price-history-suggestions {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + .3rem);
+  right: 0;
+  left: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: .25rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--card-solid);
+  box-shadow: var(--shadow-hover);
+  list-style: none;
+}
+
+.price-history-suggestions > li {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.price-history-suggestion {
+  display: flex;
+  width: 100%;
+  min-height: 2.45rem;
+  flex-direction: column;
+  justify-content: center;
+  gap: .1rem;
+  padding: .45rem .6rem;
+  border: 0;
+  border-radius: .4rem;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+
+.price-history-suggestion strong {
+  font-size: .76rem;
+}
+
+.price-history-suggestion span,
+.price-history-suggestion-empty {
+  color: var(--muted-foreground);
+  font-size: .7rem;
+}
+
+.price-history-suggestion:hover,
+.price-history-suggestion.active {
+  background: var(--muted);
+}
+
+.price-history-suggestion:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.price-history-suggestion-empty {
+  padding: .55rem .6rem;
+}
+
+@media (max-width: 600px) {
+  .price-history-search-control {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}

@@ -1,4 +1,5 @@
 ﻿{% extends 'base.html' %}
+{% load static %}
 {% block title %}Extracted Data{% endblock %}
 {% block content %}
         <header class="topbar">
@@ -10,58 +11,45 @@
         <main class="content">
           <section class="card table-card">
             <div class="card-header">
-              <h2 class="card-title">Parsed records</h2>
-              <a class="outline-button" href="{% url 'pdf-management' %}">Back to uploads</a>
+              <div><h2 class="card-title">Parsed records</h2><p class="card-subtitle" id="record-count" aria-live="polite">{{ paginator.count }} records</p></div>
+              <a class="outline-button" href="{{ back_url }}">{{ back_label }}</a>
             </div>
-            {% if table_rows %}
-            <table>
-              <thead>
-                <tr>
-                  <th>Company</th>
-                  <th>Symbol</th>
-                  <th>Sector</th>
-                  <th>Price</th>
-                  <th>Change</th>
-                  <th>Change %</th>
-                  <th>Volume</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for row in table_rows %}
-                <tr>
-                  <td>{{ row.company_name }}</td>
-                  <td>{{ row.symbol }}</td>
-                  <td>{{ row.sector }}</td>
-                  <td>{{ row.price }}</td>
-                  <td>{{ row.change_value }}</td>
-                  <td>{{ row.change_percent }}</td>
-                  <td>{{ row.volume }}</td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-            {% if paginator and paginator.num_pages > 1 %}
-            <div class="card-header" style="margin-top:1rem;justify-content:center;">
-              <nav aria-label="Pagination">
-                <ul class="pagination" style="display:flex;gap:0.5rem;list-style:none;padding:0;margin:0;">
-                  {% if page_obj.has_previous %}
-                  <li><a class="outline-button" href="?page={{ page_obj.previous_page_number }}">Previous</a></li>
-                  {% endif %}
-                  {% for num in paginator.page_range %}
-                  <li><a class="outline-button pagination-link{% if num == page_obj.number %} active{% endif %}" href="?page={{ num }}"{% if num == page_obj.number %} aria-current="page" style="background:#2563eb;color:#fff;border-color:#2563eb;"{% endif %}>{{ num }}</a></li>
-                  {% endfor %}
-                  {% if page_obj.has_next %}
-                  <li><a class="outline-button" href="?page={{ page_obj.next_page_number }}">Next</a></li>
-                  {% endif %}
-                </ul>
-              </nav>
+            <form id="pdf-record-search-form" method="get" class="extracted-search-toolbar" aria-label="Search extracted records">
+              <input type="hidden" name="page_size" value="{{ pagination_page_size }}">
+              {% if detail_extra_query %}<input type="hidden" name="from" value="market-data-scraper">{% if request.GET.source %}<input type="hidden" name="source" value="{{ request.GET.source }}">{% endif %}{% if request.GET.q_history %}<input type="hidden" name="q_history" value="{{ request.GET.q_history }}">{% endif %}{% if request.GET.date %}<input type="hidden" name="date" value="{{ request.GET.date }}">{% endif %}{% if request.GET.history_page %}<input type="hidden" name="history_page" value="{{ request.GET.history_page }}">{% endif %}{% endif %}
+              <div class="extracted-search-control">
+                <label class="sr-only" for="extracted-record-search">Search extracted companies</label>
+                <span class="extracted-search-icon" aria-hidden="true"><svg viewBox="0 0 20 20" width="16" height="16" fill="none"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.6"></circle><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg></span>
+                <input class="input" id="extracted-record-search" type="search" name="q" value="{{ search_query }}" maxlength="100" autocomplete="off" placeholder="Company, symbol or sector" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="extracted-record-suggestions">
+                <ul class="extracted-search-suggestions" id="extracted-record-suggestions" role="listbox" aria-label="Matching extracted records" hidden></ul>
+              </div>
+              <button class="ghost-button" id="clear-extracted-search" type="button"{% if not search_query %} hidden{% endif %}>Clear search</button>
+            </form>
+            <div id="extracted-record-results" aria-live="polite">
+              {% include 'includes/extracted-data-results.html' %}
             </div>
-            {% endif %}
-            {% else %}
-            <p>No extracted rows are available yet.</p>
-            {% endif %}
           </section>
         </main>
       {% endblock %}
+{% block scripts %}
+      <script src="{% static 'js/extracted-data-search.js' %}"></script>
+{% endblock %}
+{% block extra_head %}
+<style>
+  .extracted-search-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; margin:.8rem 0; }
+  .extracted-search-control { position:relative; width:340px; max-width:360px; min-width:280px; }
+  .extracted-search-control input { width:100%; padding-left:2.1rem; }
+  .extracted-search-icon { position:absolute; z-index:1; top:50%; left:.7rem; display:flex; color:var(--muted-foreground); transform:translateY(-50%); pointer-events:none; }
+  .extracted-search-suggestions { position:absolute; z-index:20; top:calc(100% + .25rem); right:0; left:0; max-height:20rem; overflow-y:auto; margin:0; padding:.25rem; border:1px solid var(--border); border-radius:.6rem; background:var(--background); box-shadow:0 .6rem 1.5rem rgba(0,0,0,.35); list-style:none; }
+  .extracted-search-option { display:flex; width:100%; justify-content:space-between; align-items:flex-start; gap:.75rem; padding:.55rem .65rem; border:0; border-radius:.4rem; background:transparent; color:var(--foreground); text-align:left; cursor:pointer; }
+  .extracted-search-option:hover,.extracted-search-option.active { background:var(--muted); }
+  .extracted-search-identity { display:flex; min-width:0; flex-direction:column; gap:.15rem; }
+  .extracted-search-identity strong { font-size:.78rem; }
+  .extracted-search-identity span,.extracted-search-sector { overflow:hidden; color:var(--muted-foreground); font-size:.7rem; text-overflow:ellipsis; white-space:nowrap; }
+  .extracted-search-empty { padding:.65rem; color:var(--muted-foreground); font-size:.75rem; }
+  #extracted-record-results[aria-busy="true"] { opacity:.65; }
+  @media (max-width: 700px) { .extracted-search-control { width:100%; max-width:none; min-width:0; } }
+</style>
+{% endblock %}
 
 

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 {% load market_tags %}
 {% block title %}Price History{% endblock %}
 {% block content %}
@@ -6,12 +7,15 @@
     <button class="icon-button mobile-menu" data-mobile-menu>&#9776;</button>
     <div>
       <h1>Price History</h1>
-      <p>Compare latest market symbols across recent PDF reports</p>
+      <p>Compare PDF prices and verified PSX closes across available market dates</p>
     </div>
     <div class="topbar-actions">
       <form method="get">
-        <select name="date" class="outline-button" aria-label="Select report date" data-auto-submit>
-          {% for available_date in available_dates %}<option value="{{ available_date|date:'Y-m-d' }}"{% if selected_date == available_date %} selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>{% empty %}<option value="">No reports available</option>{% endfor %}
+        <input type="hidden" name="page_size" value="{{ pagination_page_size }}">
+        <select name="date" class="outline-button" aria-label="Select market date" data-auto-submit>
+          {% if invalid_date %}<option value="" selected>Invalid date</option>{% endif %}
+          {% if selected_date and not selected_date_available %}<option value="{{ selected_date|date:'Y-m-d' }}" selected>{{ selected_date|date:'d-M-Y' }} (No eligible data)</option>{% endif %}
+          {% for available_date in available_dates %}<option value="{{ available_date|date:'Y-m-d' }}"{% if selected_date == available_date %} selected{% endif %}>{{ available_date|date:'d-M-Y' }}</option>{% empty %}{% if not selected_date %}<option value="">No market dates available</option>{% endif %}{% endfor %}
         </select>
       </form>
       <button class="icon-button" data-theme-toggle>&#9728;</button>
@@ -21,11 +25,23 @@
     <section class="card table-card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Latest PDF Price History</h2>
-          <p class="card-subtitle">Symbols are taken from {{ latest_pdf.name|default:'the latest processed PDF' }}. Missing values are shown as -.</p>
+          <h2 class="card-title">Combined Price History</h2>
+          <p class="card-subtitle">Prices follow the saved source priority; missing or unverified values are shown as -.</p>
         </div>
-        <div class="section-row"><span class="badge primary">{{ total_symbols }} Symbols</span><span class="badge neutral">{{ total_report_days }} Reports</span>{% if latest_pdf %}<span class="badge primary">Latest: {{ latest_pdf.report_date|date:'d-M-Y' }}</span>{% endif %}</div>
+        <div class="section-row"><span class="badge primary">{{ total_symbols }} Symbols</span><span class="badge neutral">{{ total_report_days }} Dates</span>{% if selected_date %}<span class="badge primary">Selected: {{ selected_date|date:'d-M-Y' }}</span>{% endif %}</div>
       </div>
+      <form class="price-history-search-form" id="price-history-search-form" method="get" role="search">
+        {% if selected_date %}<input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">{% endif %}
+        <input type="hidden" name="page_size" value="{{ pagination_page_size }}">
+        <input type="hidden" id="price-history-selected-symbol" name="selected_symbol" value="{{ selected_symbol }}">
+        <div class="price-history-search-control">
+          <label class="sr-only" for="price-history-search">Search stocks by symbol or company</label>
+          <input class="input" id="price-history-search" type="search" name="q" value="{{ search_query }}" maxlength="100" autocomplete="off" placeholder="Search symbol or company" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="price-history-suggestions">
+          <ul class="price-history-suggestions" id="price-history-suggestions" role="listbox" aria-label="Matching stocks" hidden></ul>
+        </div>
+        <button class="ghost-button" id="clear-price-history-search" type="button"{% if not search_query %} hidden{% endif %}>Clear</button>
+      </form>
+      <div class="market-table-scroll" role="region" aria-label="Combined price history table" tabindex="0">
       <table class="price-history-table">
         <thead>
           <tr>
@@ -35,29 +51,20 @@
           <tr>{% for report_date in report_dates %}<th>Price / Change / Volume</th>{% empty %}<th>Price / Change / Volume</th>{% endfor %}</tr>
         </thead>
         <tbody>
-          {% for row in rows %}
+          {% for row in page_obj.object_list %}
             <tr>
               <td><strong>{{ row.symbol }}</strong></td>
               {% for metric in row.metrics %}
-                <td class="price-history-metric"><span class="metric-price">{% if metric.price is not None %}{{ metric.price|floatformat:2 }}{% else %}-{% endif %}{% if metric.trend == 'up' %}<span class="price-trend up" title="Up">&#8593;</span>{% elif metric.trend == 'down' %}<span class="price-trend down" title="Down">&#8595;</span>{% elif metric.trend == 'flat' %}<span class="price-trend flat" title="Unchanged">&#8594;</span>{% endif %}</span><span class="metric-change">{% if metric.change_percent is not None %}{{ metric.change_percent|floatformat:2 }}%{% else %}-{% endif %}</span><span class="metric-volume">{% if metric.volume is not None %}{{ metric.volume|compact_number }}{% else %}-{% endif %}</span></td>
+                <td class="price-history-metric"><span class="metric-price"{% if metric.source %} title="{{ metric.source }} price{% if metric.change_basis %}; {{ metric.change_basis }}{% endif %}"{% endif %}>{% if metric.price is not None %}{{ metric.price|floatformat:2 }}{% else %}-{% endif %}{% if metric.trend == 'up' %}<span class="price-trend up" title="Up">&#8593;</span>{% elif metric.trend == 'down' %}<span class="price-trend down" title="Down">&#8595;</span>{% elif metric.trend == 'flat' %}<span class="price-trend flat" title="Unchanged">&#8594;</span>{% endif %}</span><span class="metric-change">{% if metric.change_percent is not None %}{{ metric.change_percent|floatformat:2 }}%{% else %}-{% endif %}</span><span class="metric-volume"{% if metric.source and metric.volume is not None %} title="{{ metric.source }} reported volume"{% endif %}>{% if metric.volume is not None %}{{ metric.volume|compact_number }}{% else %}-{% endif %}</span></td>
               {% endfor %}
             </tr>
           {% empty %}
-            <tr><td colspan="6" class="empty-table">No processed PDF market data is available.</td></tr>
+            <tr><td colspan="6" class="empty-table">No usable PDF or verified PSX market data is available.</td></tr>
           {% endfor %}
         </tbody>
       </table>
-      {% if paginator.num_pages > 1 %}
-        <div class="card-header" style="margin-top:1rem; justify-content:center;">
-          <nav aria-label="Pagination">
-            <ul class="pagination" style="display:flex; gap:0.5rem; list-style:none; padding:0; margin:0;">
-              {% if page_obj.has_previous %}<li><a class="outline-button" href="?page={{ page_obj.previous_page_number }}">Previous</a></li>{% endif %}
-              {% for num in paginator.page_range %}<li><a class="outline-button pagination-link{% if num == page_obj.number %} active{% endif %}" href="?page={{ num }}"{% if num == page_obj.number %} aria-current="page"{% endif %}>{{ num }}</a></li>{% endfor %}
-              {% if page_obj.has_next %}<li><a class="outline-button" href="?page={{ page_obj.next_page_number }}">Next</a></li>{% endif %}
-            </ul>
-          </nav>
-        </div>
-      {% endif %}
+      </div>
+      {% include "includes/pagination.html" %}
     </section>
     <section class="price-history-summaries">
       <article class="card chart-card">
@@ -70,4 +77,10 @@
       </article>
     </section>
   </main>
+{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/price-history.css' %}">
+{% endblock %}
+{% block scripts %}
+  <script src="{% static 'js/price-history-search.js' %}"></script>
 {% endblock %}

@@ -1,0 +1,1 @@
+{% for key, value in request.GET.items %}{% if key != 'date' and key != 'report_date' and key != 'selected_date' and key != 'page' %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}

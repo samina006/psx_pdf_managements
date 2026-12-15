@@ -1,0 +1,42 @@
+<nav class="pagination-controls" aria-label="Pagination">
+  <p class="pagination-summary" aria-live="polite">
+    Showing <strong>{{ pagination_start }}–{{ pagination_end }}</strong> of <strong>{{ paginator.count }}</strong> records
+  </p>
+  <ul class="pagination-pages">
+    {% if page_obj.has_previous %}
+      <li><a class="pagination-page" href="?{% if pagination_querystring %}{{ pagination_querystring|safe }}&amp;{% endif %}{{ page_param }}={{ page_obj.previous_page_number }}&amp;{{ page_size_param }}={{ pagination_page_size }}" aria-label="Previous page" rel="prev">&#8592;</a></li>
+    {% else %}
+      <li><button class="pagination-page is-disabled" type="button" disabled aria-label="Previous page">&#8592;</button></li>
+    {% endif %}
+    {% if pagination_show_first %}
+      <li><a class="pagination-page" href="?{% if pagination_querystring %}{{ pagination_querystring|safe }}&amp;{% endif %}{{ page_param }}=1&amp;{{ page_size_param }}={{ pagination_page_size }}" aria-label="Page 1">1</a></li>
+      {% if pagination_first_ellipsis %}<li><span class="pagination-ellipsis" aria-hidden="true">&hellip;</span></li>{% endif %}
+    {% endif %}
+    {% for number in pagination_page_numbers %}
+      <li>
+        {% if number == page_obj.number %}
+          <span class="pagination-page is-current" aria-current="page" aria-label="Page {{ number }}, current page">{{ number }}</span>
+        {% else %}
+          <a class="pagination-page" href="?{% if pagination_querystring %}{{ pagination_querystring|safe }}&amp;{% endif %}{{ page_param }}={{ number }}&amp;{{ page_size_param }}={{ pagination_page_size }}" aria-label="Page {{ number }}">{{ number }}</a>
+        {% endif %}
+      </li>
+    {% endfor %}
+    {% if pagination_show_last %}
+      {% if pagination_last_ellipsis %}<li><span class="pagination-ellipsis" aria-hidden="true">&hellip;</span></li>{% endif %}
+      <li><a class="pagination-page" href="?{% if pagination_querystring %}{{ pagination_querystring|safe }}&amp;{% endif %}{{ page_param }}={{ paginator.num_pages }}&amp;{{ page_size_param }}={{ pagination_page_size }}" aria-label="Page {{ paginator.num_pages }}">{{ paginator.num_pages }}</a></li>
+    {% endif %}
+    {% if page_obj.has_next %}
+      <li><a class="pagination-page" href="?{% if pagination_querystring %}{{ pagination_querystring|safe }}&amp;{% endif %}{{ page_param }}={{ page_obj.next_page_number }}&amp;{{ page_size_param }}={{ pagination_page_size }}" aria-label="Next page" rel="next">&#8594;</a></li>
+    {% else %}
+      <li><button class="pagination-page is-disabled" type="button" disabled aria-label="Next page">&#8594;</button></li>
+    {% endif %}
+  </ul>
+  <form class="pagination-size-form" method="get" action="{{ request.path }}">
+    {% for name, value in pagination_query_items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="{{ page_param }}" value="1">
+    <label for="pagination-page-size-{{ page_param }}">Show</label>
+    <select id="pagination-page-size-{{ page_param }}" name="{{ page_size_param }}" aria-label="Records per page" data-pagination-size>
+      {% for option in pagination_page_size_options %}<option value="{{ option }}"{% if option == pagination_page_size %} selected{% endif %}>{{ option }} / page</option>{% endfor %}
+    </select>
+  </form>
+</nav>
