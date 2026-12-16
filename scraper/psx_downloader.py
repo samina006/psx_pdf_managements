@@ -48,6 +48,9 @@ SOURCE_EVIDENCE = (
 
 class PSXError(ValueError):
     """A controlled network, compression, or source-format failure."""
+    def __init__(self, message, *, reason_code="ARCHIVE_UNAVAILABLE"):
+        self.reason_code = reason_code
+        super().__init__(message)
 
 
 def market_date(value: str | date | None = None) -> date:
@@ -129,10 +132,31 @@ def download(value=None, *, timeout=15, total_timeout=60,
             return b"".join(chunks)
     except urllib.error.HTTPError as exc:
         exc.close()
-        detail = "market date unavailable" if exc.code in (404, 410) else "request rejected"
-        raise PSXError(f"HTTP {exc.code}: {detail}") from exc
-    except (urllib.error.URLError, OSError, socket.timeout, http.client.HTTPException) as exc:
-        raise PSXError(f"Download failed: {exc}") from exc
+        if exc.code in (404, 410):
+            raise PSXError("PSX market data is unavailable for the selected date.",
+                            reason_code="MARKET_DATE_UNAVAILABLE") from exc
+        if exc.code == 403:
+            raise PSXError(
+                "PSX denied direct download (HTTP 403). The server access policy or "
+                "a transient restriction may be blocking this client. No market data "
+                "was changed; upload an officially obtained .Z archive instead.",
+                reason_code="PSX_ACCESS_DENIED",
+            ) from exc
+        raise PSXError(f"PSX download was rejected by the server (HTTP {exc.code}).",
+                       reason_code="HTTP_REQUEST_REJECTED") from exc
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, socket.gaierror):
+            raise PSXError("DNS lookup failed. Check network/DNS access and retry.",
+                           reason_code="DNS_LOOKUP_FAILED") from exc
+        if isinstance(reason, (socket.timeout, TimeoutError)):
+            raise PSXError("The PSX server did not respond before the network timeout.",
+                           reason_code="NETWORK_TIMEOUT") from exc
+        raise PSXError("A network connection to PSX could not be established.",
+                       reason_code="NETWORK_CONNECTION_FAILED") from exc
+    except (OSError, socket.timeout, http.client.HTTPException) as exc:
+        raise PSXError("A network connection to PSX could not be established.",
+                       reason_code="NETWORK_CONNECTION_FAILED") from exc
 
 
 def detect_compression(data: bytes) -> str:

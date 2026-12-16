@@ -65,6 +65,22 @@
         </div>
         {{ psx_form.market_date.errors }}{{ psx_form.non_field_errors }}
       </form>
+      <form method="post" enctype="multipart/form-data" aria-label="Upload official PSX archive">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="psx_archive_upload">
+        <input type="hidden" name="source" value="{{ source_filter }}">
+        <input type="hidden" name="history_page" value="{{ history_page.number }}">
+        <input type="hidden" name="history_page_size" value="{{ pagination_page_size }}">
+        <input type="hidden" name="date" value="{{ history_date }}">
+        <label for="{{ psx_archive_form.market_date.id_for_label }}">Archive market date</label>
+        {{ psx_archive_form.market_date }}
+        <label for="{{ psx_archive_form.archive.id_for_label }}">Official .Z archive</label>
+        {{ psx_archive_form.archive }}
+        {{ psx_archive_form.market_date.errors }}{{ psx_archive_form.archive.errors }}{{ psx_archive_form.non_field_errors }}
+        <button class="button" type="submit">Upload &amp; Import .Z</button>
+      </form>
+      {% if psx_archive_error %}<p class="badge danger" role="alert">{{ psx_archive_error }}</p>{% endif %}
+      {% if psx_archive_success %}<p class="badge success" role="status">{{ psx_archive_success }}</p>{% endif %}
       {% if psx_selected_date %}<p class="card-subtitle" aria-live="polite">Selected market date: <strong>{{ psx_selected_date|date:"Y-m-d" }}</strong></p>{% endif %}
     </article>
 

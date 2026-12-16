@@ -15,7 +15,7 @@ from datetime import date, datetime
 from urllib.parse import urlencode
 
 from .authz import has_module_permission, module_permission_required
-from .market_data_scraper_forms import MarketDataSourcePriorityForm
+from .market_data_scraper_forms import MarketDataSourcePriorityForm, PSXArchiveUploadForm
 from .pdf_upload_service import upload_pdf_document
 from .models import MarketDataSourcePriority
 from .pagination import paginate
@@ -161,6 +161,9 @@ def market_data_scraper(request):
     psx_form = PSXImportDateForm()
     psx_error = None
     psx_selected_date = None
+    psx_archive_form = PSXArchiveUploadForm()
+    psx_archive_error = None
+    psx_archive_success = None
     pdf_form = PDFDocumentForm()
     pdf_error = None
     pdf_success = None
@@ -211,6 +214,38 @@ def market_data_scraper(request):
                     psx_error = str(exc)
                     response_status = 502
             else:
+                response_status = 400
+        elif action == "psx_archive_upload":
+            if not can_commit_psx:
+                raise PermissionDenied("PSX import operator permissions are required.")
+            psx_archive_form = PSXArchiveUploadForm(request.POST, request.FILES)
+            if psx_archive_form.is_valid():
+                day = psx_archive_form.cleaned_data["market_date"]
+                archive = psx_archive_form.cleaned_data["archive"]
+                try:
+                    payload = archive.read(psx_downloader.MAX_DOWNLOAD_BYTES + 1)
+                    if len(payload) > psx_downloader.MAX_DOWNLOAD_BYTES:
+                        psx_archive_error = "The PSX archive exceeds the 5 MB size limit."
+                        response_status = 400
+                    else:
+                        result = scrape_and_import_psx(day, payload=payload)
+                        public_result = _public_result(result)
+                        if result.success:
+                            psx_archive_success = "Official PSX .Z archive validated and imported."
+                            messages.success(request, psx_archive_success)
+                            if public_result.get("status") == "PARTIALLY_VERIFIED":
+                                messages.warning(request, "PSX data imported with partial coverage.")
+                        else:
+                            psx_archive_error = "PSX archive import blocked safely: " + ", ".join(result.reason_codes)
+                            response_status = 422
+                except DatabaseError:
+                    psx_archive_error = "Database operation failed. No accepted market data was published."
+                    response_status = 503
+                except (psx_downloader.PSXError, OSError, ValueError) as exc:
+                    psx_archive_error = str(exc)
+                    response_status = 422
+            else:
+                psx_archive_error = "Please correct the PSX archive upload."
                 response_status = 400
         else:
             if action == "pdf_upload":
@@ -309,6 +344,9 @@ def market_data_scraper(request):
         "psx_error": psx_error,
         "psx_selected_date": psx_selected_date,
         "can_commit_psx": can_commit_psx,
+        "psx_archive_form": psx_archive_form,
+        "psx_archive_error": psx_archive_error,
+        "psx_archive_success": psx_archive_success,
         "pdf_form": pdf_form,
         "pdf_error": pdf_error,
         "pdf_success": pdf_success,

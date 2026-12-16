@@ -3,6 +3,7 @@ import gzip
 import io
 import unittest
 import urllib.error
+import socket
 import zipfile
 from datetime import date
 from decimal import Decimal
@@ -190,11 +191,27 @@ class DownloadTests(unittest.TestCase):
     def test_http_and_network_errors(self):
         unavailable = urllib.error.HTTPError(source_url(), 404, "missing", {}, None)
         with patch("urllib.request.OpenerDirector.open", side_effect=unavailable):
-            with self.assertRaisesRegex(PSXError, "market date unavailable"):
+            with self.assertRaisesRegex(PSXError, "market data is unavailable"):
                 download("2026-10-11")
-        with patch("urllib.request.OpenerDirector.open", side_effect=urllib.error.URLError("timeout")):
-            with self.assertRaises(PSXError):
+        denied = urllib.error.HTTPError(source_url(), 403, "forbidden", {}, None)
+        with patch("urllib.request.OpenerDirector.open", side_effect=denied):
+            with self.assertRaises(PSXError) as caught:
                 download("2026-10-08")
+        self.assertEqual(caught.exception.reason_code, "PSX_ACCESS_DENIED")
+        self.assertIn("No market data was changed", str(caught.exception))
+
+    def test_dns_and_network_errors_are_distinct(self):
+        dns_error = urllib.error.URLError(socket.gaierror(-2, "Name or service not known"))
+        with patch("urllib.request.OpenerDirector.open", side_effect=dns_error):
+            with self.assertRaises(PSXError) as caught:
+                download("2026-10-08")
+        self.assertEqual(caught.exception.reason_code, "DNS_LOOKUP_FAILED")
+
+        timeout = urllib.error.URLError(socket.timeout("timed out"))
+        with patch("urllib.request.OpenerDirector.open", side_effect=timeout):
+            with self.assertRaises(PSXError) as caught:
+                download("2026-10-08")
+        self.assertEqual(caught.exception.reason_code, "NETWORK_TIMEOUT")
 
     def test_redirect_prohibited(self):
         with self.assertRaises(PSXError):

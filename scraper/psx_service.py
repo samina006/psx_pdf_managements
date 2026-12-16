@@ -4,11 +4,12 @@ from scraper import psx_downloader
 from scraper.psx_import import import_psx_market_summary
 
 
-def scrape_and_import_psx(requested_date, *, publish_partial=True, downloader=None):
-    """Download once, compute/check/bind/validate/persist exactly those bytes."""
+def scrape_and_import_psx(requested_date, *, publish_partial=True, downloader=None, payload=None):
+    """Download once or accept exact official archive bytes for import."""
     day = psx_downloader.market_date(requested_date)
-    download = downloader or psx_downloader.download
-    payload = download(day)
+    if payload is None:
+        download = downloader or psx_downloader.download
+        payload = download(day)
     if not isinstance(payload, bytes):
         raise psx_downloader.PSXError("Downloaded PSX source did not contain bytes")
     if len(payload) > psx_downloader.MAX_DOWNLOAD_BYTES:

@@ -60,7 +60,7 @@ class MarketDataScraperPageTests(TestCase):
 
         forms = FormParser()
         forms.feed(response.content.decode())
-        self.assertEqual(forms.upload_form_count, 1)
+        self.assertEqual(forms.upload_form_count, 2)
 
     def test_sidebar_keeps_only_combined_market_data_scraper_item(self):
         self.client.force_login(self.staff)
@@ -262,6 +262,38 @@ class InlinePSXWorkflowTests(TestCase):
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(MarketSnapshot.objects.count(), 0)
+
+    def test_403_download_failure_is_friendly_and_does_not_write(self):
+        self.client.force_login(self.staff)
+        denied = psx_downloader.PSXError(
+            "PSX denied direct download (HTTP 403). No market data was changed; "
+            "upload an officially obtained .Z archive instead.",
+            reason_code="PSX_ACCESS_DENIED",
+        )
+        with patch("pdfs.market_data_scraper_views.scrape_and_import_psx", side_effect=denied):
+            response = self.client.post(self.url, {
+                "action": "psx_import",
+                "market_date": str(self.day),
+            })
+
+        self.assertEqual(response.status_code, 502)
+        self.assertContains(response, "No market data was changed", status_code=502)
+        self.assertEqual(MarketSnapshot.objects.count(), 0)
+
+    def test_official_archive_upload_reuses_import_validation(self):
+        self.client.force_login(self.staff)
+        archive = SimpleUploadedFile("official.Z", b"PK\x03\x04test", content_type="application/octet-stream")
+        with patch("pdfs.market_data_scraper_views.scrape_and_import_psx",
+                   return_value=self.import_result) as run:
+            response = self.client.post(self.url, {
+                "action": "psx_archive_upload",
+                "market_date": str(self.day),
+                "archive": archive,
+            })
+
+        self.assertEqual(response.status_code, 200)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["payload"][:4], b"PK\x03\x04")
 
     def test_single_click_authorization_and_csrf(self):
         self.client.force_login(self.allowed)
